@@ -1,0 +1,167 @@
+
+import hashlib
+from datetime import datetime, timezone
+from typing import Optional
+
+from app.evidence.provider import NormalizedEvidenceRecord
+
+
+class WindowsSecurityAdapter:
+
+    def __init__(self, host_id: str, boot_id: Optional[str] = None):
+        self.host_id = host_id
+        self.boot_id = boot_id
+
+    def normalize(self, events: list[dict]):
+
+        file_events = []
+        login_events = []
+
+        for event in events:
+            event_id = str(event.get("event_id"))
+
+            if event_id == "4663":
+                file_events.append(event)
+
+            elif event_id == "4624":
+                login_events.append(event)
+
+        results = []
+
+        for file_event in file_events:
+
+            file_time = self._parse_time(file_event["timestamp"])
+            raw_xml = file_event.get("raw_xml")
+
+            digest = (
+                hashlib.sha256(raw_xml.encode("utf-8")).hexdigest()
+                if isinstance(raw_xml, str) and raw_xml
+                else None
+            )
+
+            subject_sid = file_event.get("subject_sid")
+            logon_id = file_event.get("subject_logon_id")
+
+            matching_login = None
+
+            for login in login_events:
+
+                login_time = self._parse_time(login["timestamp"])
+
+                same_sid = (
+                    login.get("target_sid") == subject_sid
+                )
+
+                same_logon = (
+                    str(login.get("target_logon_id", "")).lower()
+                    == str(logon_id or "").lower()
+                )
+
+                if same_sid and same_logon and login_time <= file_time:
+                    if (
+                        matching_login is None
+                        or login_time > self._parse_time(
+                            matching_login["timestamp"]
+                        )
+                    ):
+                        matching_login = login
+
+            access_mask = str(file_event.get("access_mask", ""))
+
+            try:
+                access_value = int(access_mask, 0)
+            except (ValueError, TypeError):
+                access_value = 0
+
+            # Write access does not independently prove modification.
+            has_write_access = bool(access_value & 0x6)
+
+            operation = "WRITE_ACCESS" if has_write_access else None
+
+            record = NormalizedEvidenceRecord(
+                evidence_id=f"WIN-{file_event['record_id']}",
+                source="WINDOWS_SECURITY",
+                native_record_id=str(file_event["record_id"]),
+                timestamp=file_time,
+                host_id=self.host_id,
+                boot_id=self.boot_id,
+                digest=digest,
+                provenance="Parsed Windows Security Event Log record",
+
+                raw_event_xml=raw_xml,
+                provider_name=file_event.get("provider_name"),
+                channel=file_event.get("channel"),
+                computer_name=file_event.get("computer"),
+                event_version=file_event.get("event_version"),
+
+                file_path=file_event.get("object_name"),
+                object_identity=None,
+                event_type=operation,
+                operation_successful=has_write_access,
+                principal_id=subject_sid,
+                username=file_event.get("subject_username"),
+                domain=file_event.get("subject_domain"),
+                account_type="UNKNOWN",
+
+                login_principal_id=(
+                    matching_login.get("target_sid")
+                    if matching_login else None
+                ),
+                login_username=(
+                    matching_login.get("target_username")
+                    if matching_login else None
+                ),
+
+                # Preserve the directly observed Logon ID.
+                session_id=logon_id,
+                session_type=(
+                    "WINDOWS_LOGON" if matching_login else None
+                ),
+
+                coverage_gaps=[],
+            )
+
+            if not has_write_access:
+                record.coverage_gaps.append(
+                    "No supported write-access right was identified"
+                )
+
+            if matching_login is None:
+                record.coverage_gaps.append(
+                    "Matching Windows logon event was not found"
+                )
+
+            if not digest:
+                record.coverage_gaps.append(
+                    "SHA-256 evidence digest could not be generated"
+                )
+
+            if not raw_xml:
+                record.coverage_gaps.append(
+                    "Original Windows event XML is missing"
+                )
+
+            record.coverage_gaps.append(
+                "Windows event authenticity and integrity have not been independently validated"
+            )
+
+            results.append(record)
+
+        return results
+
+    @staticmethod
+    def _parse_time(value: str) -> datetime:
+
+        result = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+
+        if (
+            result.tzinfo is None
+            or result.utcoffset().total_seconds() != 0
+        ):
+            raise ValueError(
+                "Windows event timestamp must be UTC"
+            )
+
+        return result.astimezone(timezone.utc)

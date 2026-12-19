@@ -1,0 +1,74 @@
+
+from pathlib import Path
+
+from app.adapters.linux import (
+    LinuxAuditAdapter,
+    parse_audit_fields
+)
+
+
+def test_parse_audit_fields():
+
+    line = 'type=SYSCALL success=yes auid=1000 comm="touch"'
+
+    fields = parse_audit_fields(line)
+
+    assert fields["success"] == "yes"
+    assert fields["auid"] == "1000"
+    assert fields["comm"] == "touch"
+
+
+def test_normalize_linux_audit():
+
+    log_path = Path("tests/fixtures/linux_audit_sample.log")
+
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+
+    adapter = LinuxAuditAdapter(
+        host_id="HOST-001",
+        boot_id="BOOT-001"
+    )
+
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+
+    record = results[0]
+
+    assert record.host_id == "HOST-001"
+    assert record.file_path == "/var/log/example.txt"
+    assert record.event_type == "CREATED"
+    assert record.operation_successful is True
+    assert record.principal_id == "1000"
+    assert record.login_principal_id == "1000"
+    assert record.session_id == "10"
+
+
+def test_unsuccessful_syscall_is_ignored():
+
+    lines = [
+        'type=SYSCALL msg=audit(1797422400.123:1001): success=no auid=1000 euid=1000',
+        'type=PATH msg=audit(1797422400.123:1001): name="/tmp/test.txt" inode=200 dev=08:01 nametype=CREATE'
+    ]
+
+    adapter = LinuxAuditAdapter("HOST-001")
+
+    results = adapter.normalize(lines)
+
+    assert results == []
+
+
+def test_missing_login_user_is_unknown():
+
+    lines = [
+        'type=SYSCALL msg=audit(1797422400.123:1002): success=yes auid=4294967295 euid=0 ses=4294967295',
+        'type=PATH msg=audit(1797422400.123:1002): name="/tmp/test.txt" inode=200 dev=08:01 nametype=CREATE'
+    ]
+
+    adapter = LinuxAuditAdapter("HOST-001")
+
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].login_principal_id is None
+    assert results[0].session_id is None

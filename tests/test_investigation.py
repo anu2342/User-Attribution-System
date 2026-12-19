@@ -1,0 +1,116 @@
+
+import pytest
+
+from app.models.request import (
+    UserAttributionRequest,
+    OperatingSystem,
+    EventType,
+)
+from app.evidence.fixtures import create_sample_evidence
+from app.evidence.provider import EvidenceNotFoundError
+from app.services.investigation import investigate_event
+
+
+class FixtureEvidenceProvider:
+
+    def __init__(self, record):
+        self.record = record
+
+    async def resolve(self, host_id, evidence_id):
+        if (
+            self.record.host_id == host_id
+            and self.record.evidence_id == evidence_id
+        ):
+            return self.record
+
+        raise EvidenceNotFoundError(evidence_id)
+
+    async def query(
+        self,
+        host_id,
+        time_window,
+        object_identity,
+        path,
+    ):
+        if self.record.host_id != host_id:
+            return []
+
+        if not (
+            time_window[0]
+            <= self.record.timestamp
+            <= time_window[1]
+        ):
+            return []
+
+        if self.record.file_path != path:
+            return []
+
+        return [self.record]
+
+
+@pytest.mark.asyncio
+async def test_investigation_with_matching_synthetic_evidence():
+
+    evidence = create_sample_evidence()[0]
+
+    request = UserAttributionRequest(
+        schema_version="1.0",
+        event_id="EVENT-001",
+        host_id="HOST-001",
+        os=OperatingSystem.LINUX,
+        detected_at=evidence.timestamp,
+        event_type=EventType.MODIFIED,
+        file_path="/var/log/example.txt",
+        previous_path=None,
+        file_identity=None,
+        change_window=None,
+        evidence_refs=[],
+        process_attribution_id=None,
+    )
+
+    provider = FixtureEvidenceProvider(evidence)
+
+    result = await investigate_event(request, provider)
+
+    assert result["event_id"] == "EVENT-001"
+    assert result["host_id"] == "HOST-001"
+    assert result["attribution_status"] == "UNKNOWN"
+    assert result["actor"] is None
+
+    assert any(
+        "failed validation" in limitation
+        for limitation in result["limitations"]
+    )
+
+    assert any(
+        "Synthetic evidence is not trusted" in limitation
+        for limitation in result["limitations"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_investigation_with_no_matching_evidence():
+
+    evidence = create_sample_evidence()[0]
+
+    request = UserAttributionRequest(
+        schema_version="1.0",
+        event_id="EVENT-002",
+        host_id="HOST-001",
+        os=OperatingSystem.LINUX,
+        detected_at=evidence.timestamp,
+        event_type=EventType.DELETED,
+        file_path="/var/log/example.txt",
+        previous_path=None,
+        file_identity=None,
+        change_window=None,
+        evidence_refs=[],
+        process_attribution_id=None,
+    )
+
+    provider = FixtureEvidenceProvider(evidence)
+
+    result = await investigate_event(request, provider)
+
+    assert result["attribution_status"] == "UNKNOWN"
+    assert result["actor"] is None

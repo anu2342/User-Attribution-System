@@ -1,0 +1,13 @@
+
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+*.db
+*.log
+logs/
+
+# Older nested project copy
+/UAS_Project/

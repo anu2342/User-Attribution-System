@@ -1,0 +1,151 @@
+
+import sys
+
+from app.models.request import (
+    UserAttributionRequest,
+    OperatingSystem,
+)
+
+from app.database.jobs import (
+    update_job,
+    get_jobs_by_status,
+    recover_interrupted_jobs,
+)
+
+from app.evidence.fixtures import (
+    FixtureEvidenceProvider,
+    create_sample_evidence,
+)
+
+from app.evidence.windows_provider import (
+    WindowsEvidenceProvider,
+)
+
+from app.evidence.linux_provider import (
+    LinuxEvidenceProvider,
+)
+
+from app.services.investigation import investigate_event
+from app.services.result_mapper import map_investigation_result
+from app.security.logging_config import logger
+
+
+def create_evidence_provider(request):
+
+    if request.os == OperatingSystem.WINDOWS:
+        logger.info(
+            "Using Windows Security evidence provider",
+            extra={"host_id": request.host_id},
+        )
+
+        return WindowsEvidenceProvider(
+            host_id=request.host_id,
+            max_events=100,
+            correlation_hours=168,
+        )
+
+    if request.os == OperatingSystem.LINUX:
+
+        if sys.platform.startswith("linux"):
+            logger.info(
+                "Using Linux Audit evidence provider",
+                extra={"host_id": request.host_id},
+            )
+
+            return LinuxEvidenceProvider(
+                host_id=request.host_id,
+                max_events=100,
+            )
+
+        logger.warning(
+            "Using synthetic fixtures for Linux testing on non-Linux host",
+            extra={"host_id": request.host_id},
+        )
+
+        return FixtureEvidenceProvider(
+            create_sample_evidence(request)
+        )
+
+    raise ValueError(
+        f"Unsupported operating system: {request.os}"
+    )
+
+
+async def process_attribution_job(attribution_id, request_data):
+
+    logger.info(
+        "Attribution job started",
+        extra={"attribution_id": attribution_id},
+    )
+
+    try:
+        update_job(attribution_id, "RUNNING")
+
+        request = UserAttributionRequest.model_validate(
+            request_data,
+            strict=False,
+        )
+
+        evidence_provider = create_evidence_provider(request)
+
+        investigation_result = await investigate_event(
+            request,
+            evidence_provider,
+        )
+
+        result = map_investigation_result(
+            request=request,
+            attribution_id=attribution_id,
+            investigation_result=investigation_result,
+        )
+
+        result_data = result.model_dump(mode="json")
+
+        update_job(
+            attribution_id,
+            result.status.value,
+            result=result_data,
+        )
+
+        logger.info(
+            "Attribution job completed",
+            extra={
+                "attribution_id": attribution_id,
+                "status": result.status.value,
+                "attribution_status": result.attribution_status.value,
+            },
+        )
+
+    except Exception:
+        update_job(
+            attribution_id,
+            "FAILED",
+            error_message="Background attribution processing failed.",
+        )
+
+        logger.exception(
+            "Attribution job failed",
+            extra={"attribution_id": attribution_id},
+        )
+
+
+async def run_job(attribution_id, request_data):
+    await process_attribution_job(attribution_id, request_data)
+
+
+async def recover_pending_jobs():
+
+    recovered_count = recover_interrupted_jobs()
+
+    logger.info(
+        "Interrupted jobs recovered",
+        extra={"recovered_count": recovered_count},
+    )
+
+    queued_jobs = get_jobs_by_status("QUEUED")
+
+    for job in queued_jobs:
+        await run_job(
+            job["attribution_id"],
+            job["request"],
+        )

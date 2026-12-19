@@ -1,0 +1,27 @@
+
+{
+  "schema_version": "1.0",
+  "event_id": "EVT-1001",
+  "host_id": "HOST-001",
+  "os": "LINUX",
+  "detected_at": "2026-12-15T10:30:00Z",
+  "event_type": "MODIFIED",
+  "file_path": "/etc/ssh/sshd_config",
+  "previous_path": null,
+  "file_identity": null,
+  "change_window": {
+    "start_at": "2026-12-15T10:29:55Z",
+    "end_at": "2026-12-15T10:30:00Z"
+  },
+  "evidence_refs": [
+    {
+      "evidence_id": "EVD-003",
+      "kind": "OS_AUDIT"
+    },
+    {
+      "evidence_id": "EVD-005",
+      "kind": "AUTH_LOG"
+    }
+  ],
+  "process_attribution_id": null
+}

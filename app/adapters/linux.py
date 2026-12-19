@@ -1,0 +1,148 @@
+
+import re
+from datetime import datetime, timezone
+from typing import Optional
+
+from app.evidence.provider import (
+    NormalizedEvidenceRecord,
+    ObjectIdentity
+)
+
+
+def parse_audit_fields(line: str) -> dict:
+    """Extract key=value fields from a Linux audit log line."""
+
+    fields = {}
+
+    pattern = r'(\w+)=(".*?"|\S+)'
+
+    for key, value in re.findall(pattern, line):
+        fields[key] = value.strip('"')
+
+    return fields
+
+
+def parse_audit_timestamp(value: str) -> datetime:
+    """Convert Linux audit timestamp into UTC datetime."""
+
+    seconds = float(value.split(":")[0])
+
+    return datetime.fromtimestamp(
+        seconds,
+        tz=timezone.utc
+    )
+
+
+class LinuxAuditAdapter:
+
+    def __init__(self, host_id: str, boot_id: Optional[str] = None):
+        self.host_id = host_id
+        self.boot_id = boot_id
+
+    def normalize(self, lines: list[str]) -> list[NormalizedEvidenceRecord]:
+
+        events = {}
+
+        for line in lines:
+
+            if "type=" not in line:
+                continue
+
+            fields = parse_audit_fields(line)
+
+            event_match = re.search(
+                r'msg=audit\(([^)]+)\)',
+                line
+            )
+
+            if not event_match:
+                continue
+
+            event_id = event_match.group(1)
+
+            events.setdefault(event_id, []).append(fields)
+
+        results = []
+
+        for event_id, records in events.items():
+
+            syscall = None
+            path_record = None
+
+            for record in records:
+
+                if record.get("type") == "SYSCALL":
+                    syscall = record
+
+                elif record.get("type") == "PATH":
+                    path_record = record
+
+            if not syscall:
+                continue
+
+            if not path_record:
+                continue
+
+            if syscall.get("success") != "yes":
+                continue
+
+            timestamp = parse_audit_timestamp(event_id)
+
+            operation = None
+            nametype = path_record.get("nametype")
+
+            if nametype == "CREATE":
+                operation = "CREATED"
+
+            elif nametype == "DELETE":
+                operation = "DELETED"
+
+            elif nametype == "NORMAL":
+                syscall_number = syscall.get("syscall")
+
+                # x86_64 syscall 257=openat, 2=open
+                # These alone do not prove a file modification.
+                if syscall_number in ("257", "2"):
+                    operation = None
+
+            identity = ObjectIdentity(
+                volume_id=path_record.get("dev"),
+                object_id=path_record.get("inode")
+            ) if path_record.get("dev") or path_record.get("inode") else None
+            record = NormalizedEvidenceRecord(
+                evidence_id=f"LINUX-{event_id}",
+                source="LINUX_AUDIT",
+                native_record_id=event_id,
+                timestamp=timestamp,
+                host_id=self.host_id,
+                boot_id=self.boot_id,
+                digest=None,
+                provenance="Parsed Linux Audit log",
+                file_path=path_record.get("name"),
+                object_identity=identity,
+                event_type=operation,
+                operation_successful=True,
+                principal_id=syscall.get("euid"),
+                username=None,
+                domain=None,
+                account_type="UNKNOWN",
+                login_principal_id=(
+                    None if syscall.get("auid") in (None, "4294967295")
+                    else syscall.get("auid")
+                ),
+                login_username=None,
+                session_id=(
+                    None if syscall.get("ses") in (None, "4294967295")
+                    else syscall.get("ses")
+                ),
+                session_type="LINUX_AUDIT",
+                coverage_gaps=[]
+            )
+                
+            record.coverage_gaps.append(
+                "Linux audit event authenticity and integrity have not been independently validated"
+            )
+                
+            results.append(record)
+        return results
+    
