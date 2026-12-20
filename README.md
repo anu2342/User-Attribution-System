@@ -4,9 +4,9 @@
 
 ## 1. Project Overview
 
-The User Attribution System (UAS) is an API-driven cybersecurity project designed to investigate file activity and correlate available operating-system security evidence with user accounts and sessions.
+The User Attribution System (UAS) is an API-driven cybersecurity investigation platform designed to analyze file activity and correlate available operating-system security evidence with user accounts and login sessions.
 
-The system collects, normalizes, correlates, and evaluates evidence to produce structured attribution results with supporting evidence and explicit limitations.
+The system collects, normalizes, validates, and correlates evidence to generate structured attribution results with supporting evidence and explicit limitations.
 
 ### Key Objectives
 
@@ -24,22 +24,24 @@ The system collects, normalizes, correlates, and evaluates evidence to produce s
 
 | Technology | Purpose |
 |---|---|
-| Python 3.11 | Core development |
+| Python 3.11+ | Core development |
 | FastAPI | REST API |
 | Pydantic | Data validation |
-| SQLite | Job and evidence-manifest storage |
+| SQLite | Job and evidence storage |
 | Pytest | Automated testing |
 | Psutil | System information |
 | Cryptography | Ed25519 digital signatures |
 | Windows Security Logs | Windows evidence collection |
 | Linux Audit Logs | Linux evidence collection |
 
+The current development environment was verified using Python 3.12.10.
+
 ## 3. System Architecture
 
-The project follows a modular architecture.
+The system follows a modular architecture:
 
 1. **API Layer:** Receives and authenticates investigation requests.
-2. **Evidence Collection Layer:** Collects available Windows and Linux security evidence.
+2. **Evidence Collection Layer:** Collects available operating-system security evidence.
 3. **Adapter Layer:** Normalizes operating-system-specific event records.
 4. **Correlation Layer:** Connects related file activity, identity, and session evidence.
 5. **Evidence Validation Layer:** Checks evidence integrity, manifests, signatures, and trust conditions.
@@ -61,13 +63,16 @@ UAS_Project/
 │   ├── services/
 │   ├── workers/
 │   └── main.py
+├── docs/
 ├── scripts/
-│   └── generate_signing_keys.py
 ├── tests/
+├── logs/
 ├── .env.example
 ├── .gitignore
 ├── pytest.ini
 ├── requirements.txt
+├── sample_request.json
+├── TEST_RESULTS.txt
 └── README.md
 ```
 
@@ -75,7 +80,7 @@ UAS_Project/
 
 ### Prerequisites
 
-- Python 3.11
+- Python 3.11 or later
 - Git
 - Windows or Linux environment
 - PowerShell on Windows or a Linux terminal
@@ -92,67 +97,93 @@ cd User-Attribution-System
 Windows PowerShell:
 
 ```powershell
+py -3.11 -m venv .venv
+```
+
+Or use another supported installed Python version:
+
+```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
 ```
 
 ### Step 3: Install Dependencies
 
 ```powershell
-python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 ### Step 4: Configure Environment Variables
 
-Create a `.env` file in the project root using `.env.example` as a reference.
+Create a `.env` file using `.env.example` as a reference.
 
-Example:
+Configure the required API key and other application settings.
 
-```env
-UAS_API_KEY=replace-with-your-own-secret-api-key
-UAS_ALLOWED_HOSTS=HOST-WIN-001
-```
+Never commit actual API keys, private keys, or passwords to GitHub.
 
-Use your own strong API key and configure authorized host IDs according to your environment.
-
-Never commit `.env` files or private signing keys to GitHub.
-
-## 6. Running the Application
-
-Start the FastAPI server:
+### Step 5: Start the Application
 
 ```powershell
-uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The API will be available at:
+Application URL:
 
 ```text
 http://127.0.0.1:8000
 ```
 
-Interactive API documentation:
+API documentation:
 
 ```text
 http://127.0.0.1:8000/docs
 ```
 
-## 7. API Endpoints
+## 6. API Endpoints
 
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/` | Root endpoint |
-| GET | `/health/live` | Application liveness |
-| GET | `/health/ready` | Application readiness |
-| POST | `/v1/user-attributions` | Submit an attribution request |
+| POST | `/v1/user-attributions` | Submit an attribution investigation |
 | GET | `/v1/user-attributions/{attribution_id}` | Retrieve an attribution result |
+| GET | `/health/live` | Check application liveness |
+| GET | `/health/ready` | Check application readiness |
 
-Protected endpoints require the configured API key in the `X-API-Key` request header.
+API authentication uses the `X-API-Key` request header on protected endpoints.
+
+### Example Health Checks
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health/live
+
+Invoke-RestMethod http://127.0.0.1:8000/health/ready
+```
+
+## 7. Evidence Investigation Workflow
+
+The investigation workflow consists of:
+
+1. Receive a file-attribution request.
+2. Validate the request and authorized host.
+3. Collect available operating-system evidence.
+4. Normalize collected events.
+5. Calculate evidence integrity digests.
+6. Generate and verify signed evidence manifests.
+7. Correlate file activity with available identity and login-session records.
+8. Evaluate evidence trust and operation success.
+9. Generate an attribution result.
+10. Store and retrieve the investigation result through the API.
+
+The system supports conservative attribution outcomes:
+
+- **VERIFIED:** Required evidence satisfies the configured verification conditions.
+- **PARTIAL:** Some investigation information is available, but verification is incomplete.
+- **UNKNOWN:** Available evidence is insufficient to establish attribution.
+
+The system is designed to avoid claiming verified attribution when the supporting evidence is insufficient.
 
 ## 8. Security Features
 
 ### API Authentication
-API-key authentication protects the relevant API endpoints.
+API-key authentication protects relevant API endpoints.
 
 ### Host Authorization
 Configured host IDs restrict which hosts are authorized to submit requests.
@@ -177,23 +208,25 @@ The worker layer tracks attribution jobs and supports recovery of interrupted jo
 Run the complete test suite:
 
 ```powershell
-python -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
 ### Latest Verified Test Result
 
 ```text
-84 passed in 0.81s
+84 passed in 1.03s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
 
-This result represents the current local test suite; it does not establish production readiness or full real-world operating-system compatibility.
+This result represents the current local automated test suite. It does not establish production readiness or complete real-world operating-system compatibility.
+
+The saved test output is available in `TEST_RESULTS.txt`.
 
 ## 10. Current Limitations
 
 - A valid digital signature alone does not prove that the original operating-system event is authentic.
-- Independent collector enrollment and persistent collector trust management require further development.
+- Independent collector enrollment and persistent collector trust management require further development and validation.
 - Production-grade signing-key management requires additional controls.
 - A file write-access event does not independently prove that file contents changed.
 - Linux evidence collection requires additional validation on a real Linux audit environment.
@@ -202,8 +235,8 @@ This result represents the current local test suite; it does not establish produ
 
 ## 11. Future Enhancements
 
-- Persistent collector registration and revocation.
-- Stronger independent collector authentication.
+- Independent collector service deployment.
+- Stronger collector authentication and enrollment.
 - Production-grade key storage and rotation.
 - Expanded Linux and Windows integration testing.
 - Improved file-operation and login-session correlation.
@@ -212,7 +245,7 @@ This result represents the current local test suite; it does not establish produ
 
 ## 12. Project Status
 
-**Current development status:** Working prototype.
+**Current development status: Working prototype.**
 
 - Core API and background processing implemented.
 - Windows and Linux evidence collection components implemented.
@@ -230,4 +263,3 @@ GitHub: https://github.com/anu2342/User-Attribution-System
 **Cybersecurity Engineering Project**
 
 User Attribution System (UAS)
-

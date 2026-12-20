@@ -34,17 +34,16 @@ function Convert-SecurityEvent($event) {
     $eventId = [string]$xml.Event.System.EventID
 
     $record = @{
-    event_id = $eventId
-    record_id = [string]$xml.Event.System.EventRecordID
-    timestamp = [string]$xml.Event.System.TimeCreated.SystemTime
-
-    provider_name = [string]$xml.Event.System.Provider.Name
-    channel = [string]$xml.Event.System.Channel
-    computer = [string]$xml.Event.System.Computer
-    event_version = [string]$xml.Event.System.Version
-
-    raw_xml = $event.ToXml()
+        event_id = $eventId
+        record_id = [string]$xml.Event.System.EventRecordID
+        timestamp = [string]$xml.Event.System.TimeCreated.SystemTime
+        provider_name = [string]$xml.Event.System.Provider.Name
+        channel = [string]$xml.Event.System.Channel
+        computer = [string]$xml.Event.System.Computer
+        event_version = [string]$xml.Event.System.Version
+        raw_xml = $event.ToXml()
     }
+
     if ($eventId -eq "4663") {
         $record.subject_sid = $data.SubjectUserSid
         $record.subject_username = $data.SubjectUserName
@@ -60,6 +59,10 @@ function Convert-SecurityEvent($event) {
         $record.target_username = $data.TargetUserName
         $record.target_domain = $data.TargetDomainName
         $record.target_logon_id = $data.TargetLogonId
+        $record.logon_type = $data.LogonType
+        $record.authentication_package = $data.AuthenticationPackageName
+        $record.workstation_name = $data.WorkstationName
+        $record.ip_address = $data.IpAddress
     }
 
     return $record
@@ -88,7 +91,6 @@ foreach ($fileEvent in $fileEvents) {
     ) {
         continue
     }
-
     $fileTime = [DateTimeOffset]::Parse(
         $fileRecord.timestamp
     ).LocalDateTime
@@ -122,9 +124,9 @@ foreach ($fileEvent in $fileEvents) {
             if (-not $seenLogons.ContainsKey($key)) {
                 $seenLogons[$key] = $true
                 $output.Add($loginRecord)
-        }
+            }
 
-        break
+            break
         }
     }
 }

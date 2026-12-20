@@ -42,3 +42,8 @@ logs/
 
 # Backup files
 *.backup
+# Local backup environment
+.venv_old/
+
+# Keep the safe example environment template
+!.env.example

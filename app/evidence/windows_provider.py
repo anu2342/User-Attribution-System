@@ -5,6 +5,7 @@ from app.adapters.windows_collector import (
 )
 from app.evidence.provider import EvidenceNotFoundError
 from app.config import settings
+from app.database.manifests import save_manifest
 
 
 class WindowsEvidenceProvider:
@@ -46,7 +47,15 @@ class WindowsEvidenceProvider:
             if self.security_service is not None:
                 for record in records:
                     if record.digest:
-                        self.security_service.sign_evidence(record)
+                        signed = self.security_service.sign_evidence(record)
+
+                        # Persist the signed manifest.
+                        save_manifest(signed)
+
+                        # Keep it available for immediate validation.
+                        self.security_service.signed_manifests[
+                            record.evidence_id
+                        ] = signed
 
             self._records = records
 

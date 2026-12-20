@@ -37,6 +37,7 @@ class Settings:
 
         key_directory = get_default_key_directory()
 
+        # UAS service signing keys
         self.signing_private_key_path = Path(
             os.getenv(
                 "UAS_SIGNING_PRIVATE_KEY_PATH",
@@ -48,6 +49,21 @@ class Settings:
             os.getenv(
                 "UAS_SIGNING_PUBLIC_KEY_PATH",
                 str(key_directory / "uas_collector_public.pem"),
+            )
+        )
+
+        # Separate Windows collector signing keys
+        self.collector_private_key_path = Path(
+            os.getenv(
+                "UAS_COLLECTOR_PRIVATE_KEY_PATH",
+                str(key_directory / "windows_collector_private.pem"),
+            )
+        )
+
+        self.collector_public_key_path = Path(
+            os.getenv(
+                "UAS_COLLECTOR_PUBLIC_KEY_PATH",
+                str(key_directory / "windows_collector_public.pem"),
             )
         )
 

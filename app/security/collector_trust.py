@@ -6,6 +6,11 @@ from app.security.evidence_signing import (
     EvidenceSigningService,
     SignedEvidenceManifest,
 )
+from app.database.manifests import (
+    initialize_collector_database,
+    save_collector_registration,
+    load_all_collector_registrations,
+)
 
 
 @dataclass
@@ -26,15 +31,22 @@ class CollectorTrustResult:
 
 
 class CollectorTrustRegistry:
-    """
-    In-memory prototype registry for trusted evidence collectors.
 
-    Production registration requires a separately authenticated
-    administrative enrollment process.
-    """
+    def __init__(self, persist=False):
+        self.persist = persist
+        self._collectors = {}
 
-    def __init__(self):
-        self._collectors: dict[str, CollectorRegistration] = {}
+        if self.persist:
+            initialize_collector_database()
+
+            for row in load_all_collector_registrations():
+                registration = CollectorRegistration(
+                    **{
+                        **row,
+                        "active": bool(row["active"]),
+                    }
+                )
+                self._collectors[registration.collector_id] = registration
 
     def register_collector(
         self,
@@ -66,7 +78,11 @@ class CollectorTrustRegistry:
             fingerprint=fingerprint,
         )
 
+        if self.persist:
+            save_collector_registration(registration)
+
         self._collectors[collector_id] = registration
+
         return registration
 
     def revoke_collector(self, collector_id: str) -> bool:
@@ -77,6 +93,10 @@ class CollectorTrustRegistry:
             return False
 
         registration.active = False
+
+        if self.persist:
+            save_collector_registration(registration)
+
         return True
 
     def get_registration(
@@ -106,40 +126,29 @@ class CollectorTrustRegistry:
             if registration.host_id != host_id:
                 reasons.append("Collector host identity mismatch")
 
-            current_fingerprint = (
-                EvidenceSigningService.fingerprint(
-                    registration.public_key_pem
-                )
+            current_fingerprint = EvidenceSigningService.fingerprint(
+                registration.public_key_pem
             )
 
             if current_fingerprint != registration.fingerprint:
-                reasons.append(
-                    "Collector public key fingerprint mismatch"
-                )
+                reasons.append("Collector public key fingerprint mismatch")
 
             manifest = getattr(signed_manifest, "manifest", None)
 
             if not isinstance(manifest, dict):
                 reasons.append("Signed evidence manifest is invalid")
-
             else:
                 if manifest.get("collector_id") != collector_id:
-                    reasons.append(
-                        "Signed manifest collector identity mismatch"
-                    )
+                    reasons.append("Signed manifest collector identity mismatch")
 
                 if manifest.get("host_id") != host_id:
-                    reasons.append(
-                        "Signed manifest host identity mismatch"
-                    )
+                    reasons.append("Signed manifest host identity mismatch")
 
             if not EvidenceSigningService.verify_manifest(
                 signed_manifest,
                 registration.public_key_pem,
             ):
-                reasons.append(
-                    "Collector evidence signature verification failed"
-                )
+                reasons.append("Collector evidence signature verification failed")
 
         return CollectorTrustResult(
             trusted=not reasons,

@@ -39,18 +39,14 @@ def determine_attribution(
     expected_event_type: str,
 ) -> dict:
 
-    # A Windows 4663 WRITE_ACCESS event is useful identity evidence
-    # for a MODIFIED request, but does not prove file modification.
+    # Identify operation records, including Windows write-access events.
     operation_records = [
         record for record in records
         if (
-            record.operation_successful
-            and (
-                record.event_type == expected_event_type
-                or (
-                    expected_event_type == "MODIFIED"
-                    and record.event_type == "WRITE_ACCESS"
-                )
+            record.event_type == expected_event_type
+            or (
+                expected_event_type == "MODIFIED"
+                and record.event_type == "WRITE_ACCESS"
             )
         )
     ]
@@ -68,18 +64,19 @@ def determine_attribution(
                 if record.evidence_id
             }),
             "limitations": [
-                "No matching successful file operation evidence found."
+                "No matching file operation evidence found."
             ],
         }
 
     trusted_operations = [
         record for record in operation_records
         if is_trusted_evidence(record)
+        and record.operation_successful is True
     ]
 
     if not trusted_operations:
         candidates = []
-        candidate_records = {}
+        grouped = {}
 
         for record in operation_records:
             identity = build_identity(record)
@@ -87,11 +84,11 @@ def determine_attribution(
             if identity is None:
                 continue
 
-            candidate_records.setdefault(
+            grouped.setdefault(
                 identity["principal_id"], []
             ).append((record, identity))
 
-        for principal_records in candidate_records.values():
+        for principal_records in grouped.values():
             first_record, identity = principal_records[0]
 
             evidence_ids = sorted({
@@ -99,29 +96,17 @@ def determine_attribution(
                 for record, _ in principal_records
             })
 
-            login_account = None
-            session = None
-
-            # Preserve the observed Logon ID, but do not represent
-            # it as an independently verified login session.
-            if first_record.session_id is not None:
-                session = {
-                    "session_id": first_record.session_id,
-                    "session_type": first_record.session_type,
-                    "evidence_ids": [first_record.evidence_id],
-                }
-
             candidates.append({
                 "actor": {
                     **identity,
                     "evidence_ids": evidence_ids,
                 },
-                "login_account": login_account,
-                "session": session,
+                "login_account": None,
+                "session": None,
                 "evidence_ids": evidence_ids,
                 "limitations": [
-                    "Identity is observed in unvalidated operating-system evidence.",
-                    "Write access does not independently confirm file modification.",
+                    "Identity is observed but not independently trusted.",
+                    "Write access does not prove successful file modification.",
                 ],
             })
 
@@ -132,7 +117,8 @@ def determine_attribution(
             "session": None,
             "candidates": candidates,
             "evidence_ids": sorted({
-                record.evidence_id for record in operation_records
+                record.evidence_id
+                for record in operation_records
             }),
             "limitations": [
                 "Operation evidence has not passed independent trust validation.",
@@ -158,7 +144,8 @@ def determine_attribution(
             "session": None,
             "candidates": [],
             "evidence_ids": sorted({
-                record.evidence_id for record in trusted_operations
+                record.evidence_id
+                for record in trusted_operations
             }),
             "limitations": [
                 "Actor identity is missing or multiple possible actors exist."
@@ -178,20 +165,22 @@ def determine_attribution(
             "session": None,
             "candidates": [],
             "evidence_ids": [
-                record.evidence_id for record in principal_records
+                record.evidence_id
+                for record in principal_records
             ],
             "limitations": [
                 "Actor identity could not be constructed."
             ],
         }
 
+    # Match login evidence using the same Windows Logon ID.
     auth_records = [
         record for record in records
         if (
-            record.event_type is None
-            and record.login_principal_id is not None
+            record.login_principal_id is not None
             and record.login_username is not None
             and record.session_id is not None
+            and record.host_id == operation_record.host_id
             and is_trusted_evidence(record)
         )
     ]
@@ -199,9 +188,8 @@ def determine_attribution(
     correlated_auth = [
         record for record in auth_records
         if (
-            getattr(record, "correlation_id", None) is not None
-            and getattr(operation_record, "correlation_id", None) is not None
-            and record.correlation_id == operation_record.correlation_id
+            record.session_id == operation_record.session_id
+            and record.session_id is not None
         )
     ]
 
@@ -215,7 +203,8 @@ def determine_attribution(
         and operation_record.session_id is not None
     ):
         login_account = build_identity(
-            operation_record, is_login=True
+            operation_record,
+            is_login=True,
         )
 
         session = {
@@ -228,7 +217,8 @@ def determine_attribution(
         auth_record = correlated_auth[0]
 
         login_account = build_identity(
-            auth_record, is_login=True
+            auth_record,
+            is_login=True,
         )
 
         session = {
@@ -243,12 +233,14 @@ def determine_attribution(
         )
 
     evidence_ids = {
-        record.evidence_id for record in principal_records
+        record.evidence_id
+        for record in principal_records
     }
 
-    if login_account is not None and len(correlated_auth) == 1:
+    if login_account is not None:
         evidence_ids.update(
-            record.evidence_id for record in correlated_auth
+            record.evidence_id
+            for record in correlated_auth
         )
 
     return {

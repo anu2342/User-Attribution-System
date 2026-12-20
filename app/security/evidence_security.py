@@ -17,28 +17,45 @@ class EvidenceSecurityService:
     def __init__(self):
         private_path = settings.signing_private_key_path
         public_path = settings.signing_public_key_path
+        collector_private_path = settings.collector_private_key_path
+        collector_public_path = settings.collector_public_key_path
 
-        if not private_path.is_file():
-            raise FileNotFoundError(
-                f"Signing private key not found: {private_path}"
-            )
+        for path, label in (
+            (private_path, "UAS service private key"),
+            (public_path, "UAS service public key"),
+            (collector_private_path, "Collector private key"),
+            (collector_public_path, "Collector public key"),
+        ):
+            if not path.is_file():
+                raise FileNotFoundError(f"{label} not found: {path}")
 
-        if not public_path.is_file():
-            raise FileNotFoundError(
-                f"Signing public key not found: {public_path}"
-            )
-
-        self.private_key_pem = private_path.read_text(
+        self.private_key_pem = private_path.read_text(encoding="utf-8")
+        self.public_key_pem = public_path.read_text(encoding="utf-8")
+        self.collector_private_key_pem = collector_private_path.read_text(
             encoding="utf-8"
         )
-
-        self.public_key_pem = public_path.read_text(
+        self.collector_public_key_pem = collector_public_path.read_text(
             encoding="utf-8"
         )
 
         initialize_manifest_database()
+        self.collector_registry = CollectorTrustRegistry(persist=True)
 
-        self.collector_registry = CollectorTrustRegistry()
+        registration = self.collector_registry.get_registration(
+            settings.collector_id
+        )
+
+        if registration is None:
+            raise RuntimeError("Windows collector is not registered")
+
+        expected_fingerprint = EvidenceSigningService.fingerprint(
+            self.collector_public_key_pem
+        )
+
+        if registration.fingerprint != expected_fingerprint:
+            raise RuntimeError(
+                "Registered collector key does not match configured collector key"
+            )
 
         self.signed_manifests: dict[
             str, SignedEvidenceManifest
@@ -46,9 +63,10 @@ class EvidenceSecurityService:
 
     def sign_evidence(self, record):
         if not record.digest:
-            raise ValueError(
-                "Cannot sign evidence without an integrity digest"
-            )
+            raise ValueError("Cannot sign evidence without an integrity digest")
+
+        if record.collector_id != settings.collector_id:
+            raise ValueError("Evidence collector identity mismatch")
 
         manifest = EvidenceSigningService.create_manifest(
             evidence_id=record.evidence_id,
@@ -61,18 +79,18 @@ class EvidenceSecurityService:
             collector_id=record.collector_id,
         )
 
-        signed = EvidenceSigningService.sign_manifest(
+        return EvidenceSigningService.sign_manifest(
+            manifest,
+            self.collector_private_key_pem,
+        )
+
+    def sign_service_manifest(self, manifest):
+        return EvidenceSigningService.sign_manifest(
             manifest,
             self.private_key_pem,
         )
-
-        save_manifest(signed)
-        self.signed_manifests[record.evidence_id] = signed
-
-        return signed
-
     def verify_signature(self, signed):
         return EvidenceSigningService.verify_manifest(
             signed,
-            self.public_key_pem,
+            self.collector_public_key_pem,
         )

@@ -108,7 +108,7 @@ class WindowsSecurityAdapter:
                 file_path=file_event.get("object_name"),
                 object_identity=None,
                 event_type=operation,
-                operation_successful=False,
+                operation_successful=None,
                 principal_id=subject_sid,
                 username=file_event.get("subject_username"),
                 domain=file_event.get("subject_domain"),
