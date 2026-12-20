@@ -49,6 +49,41 @@ The system follows a modular architecture:
 7. **Worker Layer:** Processes background jobs and handles interrupted jobs.
 8. **Database Layer:** Stores job information and signed evidence manifests.
 
+### Architecture Diagram
+
+```mermaid
+flowchart TD
+    A["Client / Swagger UI"] --> B["FastAPI API Layer"]
+    B --> C["API Authentication"]
+    C --> D["Host Authorization"]
+    D --> E["Request Validation"]
+    E --> F["Background Job Processing"]
+
+    F --> G["Evidence Collection"]
+    G --> H["Windows Security Log Component"]
+    G --> I["Linux Audit Log Component"]
+
+    H --> J["OS-Specific Adapters"]
+    I --> J
+    J --> K["Normalized Evidence Records"]
+
+    K --> L["SHA-256 Digest Generation"]
+    L --> M["Ed25519 Manifest Signing"]
+    M --> N["Evidence Trust and Integrity Validation"]
+
+    N --> O["Evidence Correlation"]
+    O --> P["User and Session Attribution"]
+    P --> Q["Attribution Result Mapping"]
+
+    F --> R[("SQLite Job Storage")]
+    M --> S[("SQLite Manifest Storage")]
+    Q --> R
+
+    R --> T["GET Attribution Result"]
+    T --> U["VERIFIED / PARTIAL / UNKNOWN"]
+```
+
+
 ## 4. Project Structure
 
 ```text
@@ -75,56 +110,27 @@ UAS_Project/
 ├── TEST_RESULTS.txt
 └── README.md
 ```
-
-## 5. Installation and Setup
-
-### Prerequisites
-
-- Python 3.11 or later
-- Git
-- Windows or Linux environment
-- PowerShell on Windows or a Linux terminal
-
-### Step 1: Clone the Repository
-
-```bash
-git clone https://github.com/anu2342/User-Attribution-System.git
-cd User-Attribution-System
-```
-
-### Step 2: Create a Virtual Environment
-
-Windows PowerShell:
-
-```powershell
-py -3.11 -m venv .venv
-```
-
-Or use another supported installed Python version:
-
-```powershell
-python -m venv .venv
-```
-
-### Step 3: Install Dependencies
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-### Step 4: Configure Environment Variables
-
-Create a `.env` file using `.env.example` as a reference.
-
-Configure the required API key and other application settings.
-
-Never commit actual API keys, private keys, or passwords to GitHub.
-
 ### Step 5: Start the Application
+
+**Windows:**
+
+For Windows Security log collection, open PowerShell using **Run as administrator** under the authorized project account.
+
+Navigate to the project directory:
+
+```powershell
+cd C:\Users\anush\OneDrive\Desktop\UAS_Project
+```
+
+Start the application:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+**Linux:**
+
+Run the application using the configured Python virtual environment and the permissions required by the selected audit evidence source.
 
 Application URL:
 
