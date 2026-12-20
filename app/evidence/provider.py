@@ -21,11 +21,19 @@ class NormalizedEvidenceRecord:
     digest: Optional[str]
     provenance: str
 
+    # Collector identity and signing-key reference.
+    collector_id: Optional[str] = None
+    collection_key_id: Optional[str] = None
+
     # Evidence must pass independent validation before it is trusted.
     integrity_verified: bool = False
 
     # Original Windows event metadata for traceability.
     raw_event_xml: Optional[str] = None
+
+    # Original Linux audit records for integrity verification.
+    raw_event_data: Optional[str] = None
+
     provider_name: Optional[str] = None
     channel: Optional[str] = None
     computer_name: Optional[str] = None

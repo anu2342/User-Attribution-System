@@ -111,3 +111,23 @@ def test_invalid_manifest_digest_is_rejected():
             digest="invalid",
             provenance="Windows Security Event Log",
         )
+
+def test_unsupported_signature_algorithm_is_rejected(signing_setup):
+    from dataclasses import replace
+
+    private_key, public_key, manifest = signing_setup
+
+    signed = EvidenceSigningService.sign_manifest(
+        manifest,
+        private_key,
+    )
+
+    unsupported = replace(
+        signed,
+        algorithm="RSA",
+    )
+
+    assert EvidenceSigningService.verify_manifest(
+        unsupported,
+        public_key,
+    ) is False

@@ -3,9 +3,8 @@ from app.adapters.windows import WindowsSecurityAdapter
 from app.adapters.windows_collector import (
     WindowsSecurityEventCollector,
 )
-from app.evidence.provider import (
-    EvidenceNotFoundError,
-)
+from app.evidence.provider import EvidenceNotFoundError
+from app.config import settings
 
 
 class WindowsEvidenceProvider:
@@ -16,14 +15,18 @@ class WindowsEvidenceProvider:
         boot_id=None,
         max_events: int = 100,
         correlation_hours: int = 168,
+        security_service=None,
     ):
         self.host_id = host_id
+        self.security_service = security_service
 
         self.collector = WindowsSecurityEventCollector()
 
         self.adapter = WindowsSecurityAdapter(
             host_id=host_id,
             boot_id=boot_id,
+            collector_id=settings.collector_id,
+            collection_key_id=settings.collection_key_id,
         )
 
         self.max_events = max_events
@@ -38,7 +41,14 @@ class WindowsEvidenceProvider:
                 correlation_hours=self.correlation_hours,
             )
 
-            self._records = self.adapter.normalize(raw_events)
+            records = self.adapter.normalize(raw_events)
+
+            if self.security_service is not None:
+                for record in records:
+                    if record.digest:
+                        self.security_service.sign_evidence(record)
+
+            self._records = records
 
         return self._records
 
@@ -65,7 +75,6 @@ class WindowsEvidenceProvider:
             return []
 
         start_time, end_time = time_window
-
         results = []
 
         for record in self._load_records():

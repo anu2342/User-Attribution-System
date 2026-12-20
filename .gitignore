@@ -11,3 +11,34 @@ logs/
 
 # Older nested project copy
 /UAS_Project/
+# UAS signing private keys
+*.key
+*.private.pem
+*_private.pem
+
+# Local secrets and key storage
+.secrets/
+keys/private/
+# Environment secrets
+.env
+.env.*
+
+# Python environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Database files
+*.db
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# Backup files
+*.backup

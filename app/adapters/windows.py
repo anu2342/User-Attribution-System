@@ -8,9 +8,17 @@ from app.evidence.provider import NormalizedEvidenceRecord
 
 class WindowsSecurityAdapter:
 
-    def __init__(self, host_id: str, boot_id: Optional[str] = None):
+    def __init__(
+        self,
+        host_id: str,
+        boot_id: Optional[str] = None,
+        collector_id: Optional[str] = None,
+        collection_key_id: Optional[str] = None,
+    ):
         self.host_id = host_id
         self.boot_id = boot_id
+        self.collector_id = collector_id
+        self.collection_key_id = collection_key_id
 
     def normalize(self, events: list[dict]):
 
@@ -88,6 +96,9 @@ class WindowsSecurityAdapter:
                 digest=digest,
                 provenance="Parsed Windows Security Event Log record",
 
+                collector_id=self.collector_id,
+                collection_key_id=self.collection_key_id,
+
                 raw_event_xml=raw_xml,
                 provider_name=file_event.get("provider_name"),
                 channel=file_event.get("channel"),
@@ -97,7 +108,7 @@ class WindowsSecurityAdapter:
                 file_path=file_event.get("object_name"),
                 object_identity=None,
                 event_type=operation,
-                operation_successful=has_write_access,
+                operation_successful=False,
                 principal_id=subject_sid,
                 username=file_event.get("subject_username"),
                 domain=file_event.get("subject_domain"),
@@ -112,7 +123,6 @@ class WindowsSecurityAdapter:
                     if matching_login else None
                 ),
 
-                # Preserve the directly observed Logon ID.
                 session_id=logon_id,
                 session_type=(
                     "WINDOWS_LOGON" if matching_login else None

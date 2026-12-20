@@ -28,9 +28,10 @@ from app.evidence.linux_provider import (
 from app.services.investigation import investigate_event
 from app.services.result_mapper import map_investigation_result
 from app.security.logging_config import logger
+from app.security.evidence_security import EvidenceSecurityService
 
 
-def create_evidence_provider(request):
+def create_evidence_provider(request, security_service=None):
 
     if request.os == OperatingSystem.WINDOWS:
         logger.info(
@@ -42,6 +43,7 @@ def create_evidence_provider(request):
             host_id=request.host_id,
             max_events=100,
             correlation_hours=168,
+            security_service=security_service,
         )
 
     if request.os == OperatingSystem.LINUX:
@@ -55,6 +57,7 @@ def create_evidence_provider(request):
             return LinuxEvidenceProvider(
                 host_id=request.host_id,
                 max_events=100,
+                security_service=security_service,
             )
 
         logger.warning(
@@ -86,11 +89,17 @@ async def process_attribution_job(attribution_id, request_data):
             strict=False,
         )
 
-        evidence_provider = create_evidence_provider(request)
+        security_service = EvidenceSecurityService()
+
+        evidence_provider = create_evidence_provider(
+            request,
+            security_service,
+        )
 
         investigation_result = await investigate_event(
             request,
             evidence_provider,
+            security_service,
         )
 
         result = map_investigation_result(

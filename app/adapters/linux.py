@@ -1,4 +1,5 @@
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -13,7 +14,6 @@ def parse_audit_fields(line: str) -> dict:
     """Extract key=value fields from a Linux audit log line."""
 
     fields = {}
-
     pattern = r'(\w+)=(".*?"|\S+)'
 
     for key, value in re.findall(pattern, line):
@@ -35,13 +35,25 @@ def parse_audit_timestamp(value: str) -> datetime:
 
 class LinuxAuditAdapter:
 
-    def __init__(self, host_id: str, boot_id: Optional[str] = None):
+    def __init__(
+        self,
+        host_id: str,
+        boot_id: Optional[str] = None,
+        collector_id: Optional[str] = None,
+        collection_key_id: Optional[str] = None,
+    ):
         self.host_id = host_id
         self.boot_id = boot_id
+        self.collector_id = collector_id
+        self.collection_key_id = collection_key_id
 
-    def normalize(self, lines: list[str]) -> list[NormalizedEvidenceRecord]:
+    def normalize(
+        self,
+        lines: list[str]
+    ) -> list[NormalizedEvidenceRecord]:
 
         events = {}
+        raw_event_lines = {}
 
         for line in lines:
 
@@ -62,6 +74,8 @@ class LinuxAuditAdapter:
 
             events.setdefault(event_id, []).append(fields)
 
+            raw_event_lines.setdefault(event_id, []).append(line)
+
         results = []
 
         for event_id, records in events.items():
@@ -69,24 +83,31 @@ class LinuxAuditAdapter:
             syscall = None
             path_record = None
 
-            for record in records:
+            for item in records:
 
-                if record.get("type") == "SYSCALL":
-                    syscall = record
+                if item.get("type") == "SYSCALL":
+                    syscall = item
 
-                elif record.get("type") == "PATH":
-                    path_record = record
+                elif item.get("type") == "PATH":
+                    path_record = item
 
-            if not syscall:
-                continue
-
-            if not path_record:
+            if not syscall or not path_record:
                 continue
 
             if syscall.get("success") != "yes":
                 continue
 
             timestamp = parse_audit_timestamp(event_id)
+
+            # Preserve original audit lines for this event.
+            raw_event_data = "\n".join(
+                raw_event_lines[event_id]
+            )
+
+            # Calculate SHA-256 over the retained original data.
+            digest = hashlib.sha256(
+                raw_event_data.encode("utf-8")
+            ).hexdigest()
 
             operation = None
             nametype = path_record.get("nametype")
@@ -100,15 +121,19 @@ class LinuxAuditAdapter:
             elif nametype == "NORMAL":
                 syscall_number = syscall.get("syscall")
 
-                # x86_64 syscall 257=openat, 2=open
-                # These alone do not prove a file modification.
+                # open/openat alone does not prove modification.
                 if syscall_number in ("257", "2"):
                     operation = None
 
-            identity = ObjectIdentity(
-                volume_id=path_record.get("dev"),
-                object_id=path_record.get("inode")
-            ) if path_record.get("dev") or path_record.get("inode") else None
+            identity = (
+                ObjectIdentity(
+                    volume_id=path_record.get("dev"),
+                    object_id=path_record.get("inode")
+                )
+                if path_record.get("dev") or path_record.get("inode")
+                else None
+            )
+
             record = NormalizedEvidenceRecord(
                 evidence_id=f"LINUX-{event_id}",
                 source="LINUX_AUDIT",
@@ -116,8 +141,14 @@ class LinuxAuditAdapter:
                 timestamp=timestamp,
                 host_id=self.host_id,
                 boot_id=self.boot_id,
-                digest=None,
+                digest=digest,
                 provenance="Parsed Linux Audit log",
+
+                collector_id=self.collector_id,
+                collection_key_id=self.collection_key_id,
+
+                raw_event_data=raw_event_data,
+
                 file_path=path_record.get("name"),
                 object_identity=identity,
                 event_type=operation,
@@ -138,11 +169,11 @@ class LinuxAuditAdapter:
                 session_type="LINUX_AUDIT",
                 coverage_gaps=[]
             )
-                
+
             record.coverage_gaps.append(
                 "Linux audit event authenticity and integrity have not been independently validated"
             )
-                
+
             results.append(record)
+
         return results
-    

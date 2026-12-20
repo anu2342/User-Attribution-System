@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 
 from cryptography.exceptions import InvalidSignature # type: ignore
 from cryptography.hazmat.primitives.asymmetric.ed25519 import ( # type: ignore
@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives.serialization import ( # type: ignore
     PrivateFormat,
     PublicFormat,
     NoEncryption,
+    load_pem_private_key,
+    load_pem_public_key,
 )
 
 
@@ -27,12 +29,6 @@ class SignedEvidenceManifest:
 
 
 class EvidenceSigningService:
-    """
-    Creates and verifies Ed25519 signatures for evidence manifests.
-
-    The private key must be stored securely outside the evidence store.
-    The public key can be distributed to independent verifiers.
-    """
 
     @staticmethod
     def generate_key_pair() -> tuple[str, str]:
@@ -56,7 +52,9 @@ class EvidenceSigningService:
         )
 
     @staticmethod
-    def _canonical_manifest(manifest: dict[str, Any]) -> bytes:
+    def _canonical_manifest(
+        manifest: dict[str, Any],
+    ) -> bytes:
         return json.dumps(
             manifest,
             sort_keys=True,
@@ -75,6 +73,7 @@ class EvidenceSigningService:
         timestamp: str,
         digest: str,
         provenance: str,
+        collector_id: Optional[str] = None,
     ) -> dict[str, Any]:
 
         required_values = {
@@ -95,18 +94,34 @@ class EvidenceSigningService:
                 "All evidence manifest fields must be non-empty strings"
             )
 
+        if collector_id is not None:
+            if (
+                not isinstance(collector_id, str)
+                or not collector_id.strip()
+            ):
+                raise ValueError("Collector ID must be a non-empty string")
+
         if len(digest) != 64:
-            raise ValueError("Evidence digest must be a SHA-256 hex digest")
+            raise ValueError(
+                "Evidence digest must be a SHA-256 hex digest"
+            )
 
         try:
             bytes.fromhex(digest)
         except ValueError as exc:
-            raise ValueError("Evidence digest is not valid hexadecimal") from exc
+            raise ValueError(
+                "Evidence digest is not valid hexadecimal"
+            ) from exc
 
-        return {
+        manifest = {
             "schema_version": "1.0",
             **required_values,
         }
+
+        if collector_id is not None:
+            manifest["collector_id"] = collector_id
+
+        return manifest
 
     @classmethod
     def sign_manifest(
@@ -118,23 +133,15 @@ class EvidenceSigningService:
         if not isinstance(manifest, dict):
             raise ValueError("Manifest must be a dictionary")
 
-        private_key = (
-            Ed25519PrivateKey.from_private_bytes
-            if False
-            else None
-        )
-
-        from cryptography.hazmat.primitives.serialization import ( # type: ignore
-            load_pem_private_key,
-        )
-
         key = load_pem_private_key(
             private_key_pem.encode("utf-8"),
             password=None,
         )
 
         if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError("The supplied private key is not Ed25519")
+            raise ValueError(
+                "The supplied private key is not Ed25519"
+            )
 
         payload = cls._canonical_manifest(manifest)
         signature = key.sign(payload)
@@ -155,10 +162,6 @@ class EvidenceSigningService:
             return False
 
         try:
-            from cryptography.hazmat.primitives.serialization import ( # type: ignore
-                load_pem_public_key,
-            )
-
             public_key = load_pem_public_key(
                 public_key_pem.encode("utf-8")
             )
@@ -187,13 +190,15 @@ class EvidenceSigningService:
 
     @staticmethod
     def fingerprint(public_key_pem: str) -> str:
-        from cryptography.hazmat.primitives.serialization import ( # type: ignore
-            load_pem_public_key,
-        )
 
         public_key = load_pem_public_key(
             public_key_pem.encode("utf-8")
         )
+
+        if not isinstance(public_key, Ed25519PublicKey):
+            raise ValueError(
+                "The supplied public key is not Ed25519"
+            )
 
         public_bytes = public_key.public_bytes(
             encoding=Encoding.DER,

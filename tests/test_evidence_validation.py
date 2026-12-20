@@ -1,7 +1,10 @@
+
 import hashlib
 from datetime import datetime, timezone
 
 from app.evidence.provider import NormalizedEvidenceRecord
+from app.security.evidence_signing import EvidenceSigningService
+from app.security.collector_trust import CollectorTrustRegistry
 from app.services.evidence_validation import EvidenceValidator
 
 
@@ -29,6 +32,42 @@ def make_record(**overrides):
 
     values.update(overrides)
     return NormalizedEvidenceRecord(**values)
+
+
+def make_trusted_setup(manifest_collector_id="COLLECTOR-WIN-001"):
+    private_key, public_key = (
+        EvidenceSigningService.generate_key_pair()
+    )
+
+    record = make_record(
+        collector_id="COLLECTOR-WIN-001"
+    )
+
+    manifest = EvidenceSigningService.create_manifest(
+        evidence_id=record.evidence_id,
+        source=record.source,
+        native_record_id=record.native_record_id,
+        host_id=record.host_id,
+        timestamp=record.timestamp.isoformat(),
+        digest=record.digest,
+        provenance=record.provenance,
+        collector_id=manifest_collector_id,
+    )
+
+    signed = EvidenceSigningService.sign_manifest(
+        manifest,
+        private_key,
+    )
+
+    registry = CollectorTrustRegistry()
+
+    registry.register_collector(
+        collector_id="COLLECTOR-WIN-001",
+        host_id="HOST-WIN-001",
+        public_key_pem=public_key,
+    )
+
+    return record, registry, signed
 
 
 def test_validator_rejects_synthetic_evidence():
@@ -96,6 +135,8 @@ def test_validator_rejects_matching_digest_without_independent_trust():
         in reason
         for reason in result.reasons
     )
+
+
 def test_validator_rejects_missing_provenance():
     record = make_record(provenance=None)
 
@@ -121,3 +162,73 @@ def test_validator_rejects_missing_host_identity():
 
     assert result.valid is False
     assert "Host identity is missing" in result.reasons
+
+
+def test_validator_checks_registered_collector():
+    record, registry, signed = make_trusted_setup()
+
+    validator = EvidenceValidator(
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=registry,
+    )
+
+    result = validator.validate(record)
+
+    assert result.valid is False
+    assert (
+        "Signature verified, but independent collection "
+        "source trust is not fully established"
+        in result.reasons
+    )
+    assert "Collector is not registered" not in result.reasons
+
+
+def test_validator_rejects_unknown_collector():
+    record, _, signed = make_trusted_setup()
+
+    empty_registry = CollectorTrustRegistry()
+
+    validator = EvidenceValidator(
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=empty_registry,
+    )
+
+    result = validator.validate(record)
+
+    assert result.valid is False
+    assert "Collector is not registered" in result.reasons
+
+
+def test_validator_rejects_revoked_collector():
+    record, registry, signed = make_trusted_setup()
+
+    registry.revoke_collector("COLLECTOR-WIN-001")
+
+    validator = EvidenceValidator(
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=registry,
+    )
+
+    result = validator.validate(record)
+
+    assert result.valid is False
+    assert "Collector registration is revoked" in result.reasons
+
+
+def test_validator_rejects_signed_collector_id_mismatch():
+    record, registry, signed = make_trusted_setup(
+        manifest_collector_id="COLLECTOR-OTHER"
+    )
+
+    validator = EvidenceValidator(
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=registry,
+    )
+
+    result = validator.validate(record)
+
+    assert result.valid is False
+    assert (
+        "Signed manifest collector identity mismatch"
+        in result.reasons
+    )

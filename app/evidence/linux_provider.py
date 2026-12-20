@@ -2,6 +2,7 @@
 from app.adapters.linux import LinuxAuditAdapter
 from app.adapters.linux_collector import LinuxAuditCollector
 from app.evidence.provider import EvidenceNotFoundError
+from app.config import settings
 
 
 class LinuxEvidenceProvider:
@@ -11,13 +12,20 @@ class LinuxEvidenceProvider:
         host_id: str,
         boot_id=None,
         max_events: int = 100,
+        security_service=None,
     ):
         self.host_id = host_id
+        self.security_service = security_service
+
         self.collector = LinuxAuditCollector()
+
         self.adapter = LinuxAuditAdapter(
             host_id=host_id,
             boot_id=boot_id,
+            collector_id=settings.collector_id,
+            collection_key_id=settings.collection_key_id,
         )
+
         self.max_events = max_events
         self._records = None
 
@@ -27,7 +35,14 @@ class LinuxEvidenceProvider:
                 max_events=self.max_events
             )
 
-            self._records = self.adapter.normalize(raw_events)
+            records = self.adapter.normalize(raw_events)
+
+            if self.security_service is not None:
+                for record in records:
+                    if record.digest:
+                        self.security_service.sign_evidence(record)
+
+            self._records = records
 
         return self._records
 

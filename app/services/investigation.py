@@ -13,7 +13,11 @@ from app.services.evidence_validation import EvidenceValidator
 DEFAULT_WINDOW_SECONDS = 300
 
 
-async def investigate_event(request, evidence_provider):
+async def investigate_event(
+    request,
+    evidence_provider,
+    security_service=None,
+):
     """
     Collect, scope-check, and validate evidence
     for one file event.
@@ -21,7 +25,14 @@ async def investigate_event(request, evidence_provider):
 
     limitations = []
     records = []
-    validator = EvidenceValidator()
+    if security_service is not None:
+        validator = EvidenceValidator(
+            trusted_public_key_pem=security_service.public_key_pem,
+            signed_manifests=security_service.signed_manifests,
+            collector_registry=security_service.collector_registry,
+        )
+    else:
+        validator = EvidenceValidator()
 
     detected_at = request.detected_at
 
