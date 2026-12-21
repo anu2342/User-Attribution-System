@@ -1,4 +1,3 @@
-
 from app.evidence.provider import NormalizedEvidenceRecord
 
 
@@ -75,6 +74,8 @@ def determine_attribution(
         )
     ]
 
+    # Handle observed identity when successful modification
+    # has not been independently established.
     if not trusted_operations:
         candidates = []
         grouped = {}
@@ -113,6 +114,48 @@ def determine_attribution(
                     "Identity evidence has not passed independent trust validation."
                 )
 
+            # Find the matching login/session information
+            # already correlated by WindowsSecurityAdapter.
+            correlated_record = next(
+                (
+                    record
+                    for record, _ in principal_records
+                    if (
+                        record.login_principal_id is not None
+                        and record.login_username is not None
+                        and record.session_id is not None
+                    )
+                ),
+                None,
+            )
+
+            login_account = None
+            session = None
+
+            if correlated_record is not None:
+                login_account = build_identity(
+                    correlated_record,
+                    is_login=True,
+                )
+
+                if login_account is not None:
+                    session = {
+                        "session_id": correlated_record.session_id,
+                        "session_type": correlated_record.session_type,
+                        "evidence_ids": [
+                            correlated_record.evidence_id
+                        ],
+                    }
+
+                    candidate_limitations.append(
+                        "A matching Windows logon session was observed."
+                    )
+
+            if login_account is None:
+                candidate_limitations.append(
+                    "No matching Windows logon/session correlation was found."
+                )
+
             candidate_limitations.append(
                 "Write access does not prove successful file modification."
             )
@@ -122,8 +165,8 @@ def determine_attribution(
                     **identity,
                     "evidence_ids": evidence_ids,
                 },
-                "login_account": None,
-                "session": None,
+                "login_account": login_account,
+                "session": session,
                 "evidence_ids": evidence_ids,
                 "limitations": candidate_limitations,
             })
@@ -144,6 +187,7 @@ def determine_attribution(
             ],
         }
 
+    # Existing trusted successful-operation logic.
     principals = {}
 
     for record in trusted_operations:
