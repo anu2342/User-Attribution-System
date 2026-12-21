@@ -1,4 +1,5 @@
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
@@ -41,15 +42,27 @@ class CollectorTrustRegistry:
         self.persist = persist
         self._collectors = {}
 
-        configured_fingerprint = (
+        self.approved_fingerprints = {}
+
+        configured = os.getenv(
+            "UAS_APPROVED_COLLECTOR_FINGERPRINTS",
+            "",
+        )
+
+        for entry in configured.split(","):
+            if "=" in entry:
+                collector_id, fingerprint = entry.split("=", 1)
+                self.approved_fingerprints[
+                    collector_id.strip()
+                ] = fingerprint.strip().lower()
+
+        legacy = (
             settings.approved_collector_fingerprint
             if approved_fingerprint is None
             else approved_fingerprint
         )
 
-        self.approved_fingerprint = (
-            configured_fingerprint.strip().lower()
-        )
+        self.legacy_fingerprint = legacy.strip().lower()
 
         if self.persist:
             initialize_collector_database()
@@ -62,6 +75,12 @@ class CollectorTrustRegistry:
                     }
                 )
                 self._collectors[registration.collector_id] = registration
+
+    def _approved_for(self, collector_id):
+        return (
+            self.approved_fingerprints.get(collector_id)
+            or self.legacy_fingerprint
+        )
 
     def register_collector(
         self,
@@ -82,18 +101,20 @@ class CollectorTrustRegistry:
         if collector_id in self._collectors:
             raise ValueError("Collector is already registered")
 
-        if not self.approved_fingerprint:
+        approved = self._approved_for(collector_id)
+
+        if not approved:
             raise ValueError(
-                "No independently approved collector fingerprint is configured"
+                f"No independently approved fingerprint configured for {collector_id}"
             )
 
         fingerprint = EvidenceSigningService.fingerprint(
             public_key_pem
         ).lower()
 
-        if fingerprint != self.approved_fingerprint:
+        if fingerprint != approved:
             raise ValueError(
-                "Collector public key does not match the approved fingerprint"
+                "Collector public key does not match its approved fingerprint"
             )
 
         registration = CollectorRegistration(
@@ -107,7 +128,6 @@ class CollectorTrustRegistry:
             save_collector_registration(registration)
 
         self._collectors[collector_id] = registration
-
         return registration
 
     def revoke_collector(self, collector_id: str) -> bool:
@@ -123,10 +143,7 @@ class CollectorTrustRegistry:
 
         return True
 
-    def get_registration(
-        self,
-        collector_id: str,
-    ) -> Optional[CollectorRegistration]:
+    def get_registration(self, collector_id: str):
         return self._collectors.get(collector_id)
 
     def verify_collector(
@@ -159,13 +176,15 @@ class CollectorTrustRegistry:
                     "Collector public key fingerprint mismatch"
                 )
 
-            if not self.approved_fingerprint:
+            approved = self._approved_for(collector_id)
+
+            if not approved:
                 reasons.append(
-                    "No independently approved collector fingerprint is configured"
+                    "No independently approved fingerprint is configured"
                 )
-            elif current_fingerprint != self.approved_fingerprint:
+            elif current_fingerprint != approved:
                 reasons.append(
-                    "Collector key does not match the independently approved fingerprint"
+                    "Collector key does not match its independently approved fingerprint"
                 )
 
             manifest = getattr(signed_manifest, "manifest", None)

@@ -35,7 +35,15 @@ class EvidenceValidator:
         ] = None,
     ):
         self.trusted_public_key_pem = trusted_public_key_pem
-        self.signed_manifests = signed_manifests or {}
+
+        # Preserve the original dictionary reference.
+        # The provider may populate it after validator creation.
+        self.signed_manifests = (
+            signed_manifests
+            if signed_manifests is not None
+            else {}
+        )
+
         self.collector_registry = collector_registry
 
     def validate(self, record: NormalizedEvidenceRecord):
@@ -108,10 +116,6 @@ class EvidenceValidator:
 
         if signed is None:
             reasons.append("Signed evidence manifest is missing")
-            reasons.append(
-                "Digest consistency checked, but independent collection "
-                "trust validation is not implemented"
-            )
 
         else:
             manifest = signed.manifest

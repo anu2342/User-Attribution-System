@@ -39,7 +39,6 @@ def determine_attribution(
     expected_event_type: str,
 ) -> dict:
 
-    # Identify operation records, including Windows write-access events.
     operation_records = [
         record for record in records
         if (
@@ -70,8 +69,10 @@ def determine_attribution(
 
     trusted_operations = [
         record for record in operation_records
-        if is_trusted_evidence(record)
-        and record.operation_successful is True
+        if (
+            is_trusted_evidence(record)
+            and record.operation_successful is True
+        )
     ]
 
     if not trusted_operations:
@@ -89,12 +90,32 @@ def determine_attribution(
             ).append((record, identity))
 
         for principal_records in grouped.values():
-            first_record, identity = principal_records[0]
+            _, identity = principal_records[0]
 
             evidence_ids = sorted({
                 record.evidence_id
                 for record, _ in principal_records
             })
+
+            independently_trusted = all(
+                is_trusted_evidence(record)
+                for record, _ in principal_records
+            )
+
+            candidate_limitations = []
+
+            if independently_trusted:
+                candidate_limitations.append(
+                    "Identity evidence passed independent trust validation."
+                )
+            else:
+                candidate_limitations.append(
+                    "Identity evidence has not passed independent trust validation."
+                )
+
+            candidate_limitations.append(
+                "Write access does not prove successful file modification."
+            )
 
             candidates.append({
                 "actor": {
@@ -104,10 +125,7 @@ def determine_attribution(
                 "login_account": None,
                 "session": None,
                 "evidence_ids": evidence_ids,
-                "limitations": [
-                    "Identity is observed but not independently trusted.",
-                    "Write access does not prove successful file modification.",
-                ],
+                "limitations": candidate_limitations,
             })
 
         return {
@@ -121,7 +139,7 @@ def determine_attribution(
                 for record in operation_records
             }),
             "limitations": [
-                "Operation evidence has not passed independent trust validation.",
+                "No independently trusted successful file-modification event was found.",
                 "Actual file modification is not independently confirmed.",
             ],
         }
@@ -173,7 +191,6 @@ def determine_attribution(
             ],
         }
 
-    # Match login evidence using the same Windows Logon ID.
     auth_records = [
         record for record in records
         if (

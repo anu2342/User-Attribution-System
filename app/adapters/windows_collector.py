@@ -9,7 +9,7 @@ class WindowsSecurityEventCollector:
 
     def collect(
         self,
-        max_events: int = 100,
+        max_events: int = 1000,
         correlation_hours: int = 168,
     ):
         if not 1 <= max_events <= 1000:

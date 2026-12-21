@@ -34,7 +34,6 @@ def make_record(**overrides):
     return NormalizedEvidenceRecord(**values)
 
 
-
 def make_trusted_setup(manifest_collector_id="COLLECTOR-WIN-001"):
     private_key, public_key = (
         EvidenceSigningService.generate_key_pair()
@@ -75,7 +74,6 @@ def make_trusted_setup(manifest_collector_id="COLLECTOR-WIN-001"):
     )
 
     return record, registry, signed
-
 
 
 def test_validator_rejects_synthetic_evidence():
@@ -138,11 +136,10 @@ def test_validator_rejects_matching_digest_without_independent_trust():
     result = EvidenceValidator().validate(record)
 
     assert result.valid is False
-    assert any(
-        "independent collection trust validation is not implemented"
-        in reason
-        for reason in result.reasons
-    )
+    assert result.digest_verified is True
+    assert result.manifest_verified is False
+    assert result.independent_source_trusted is False
+    assert "Signed evidence manifest is missing" in result.reasons
 
 
 def test_validator_rejects_missing_provenance():
@@ -170,6 +167,7 @@ def test_validator_rejects_missing_host_identity():
 
     assert result.valid is False
     assert "Host identity is missing" in result.reasons
+
 
 def test_validator_checks_registered_collector():
     record, registry, signed = make_trusted_setup()
