@@ -6,6 +6,7 @@ from app.adapters.windows_collector import (
 from app.evidence.provider import EvidenceNotFoundError
 from app.config import settings
 from app.database.manifests import save_manifest
+from app.security.logging_config import logger
 
 
 class WindowsEvidenceProvider:
@@ -48,11 +49,8 @@ class WindowsEvidenceProvider:
                 for record in records:
                     if record.digest:
                         signed = self.security_service.sign_evidence(record)
-
-                        # Persist the signed manifest.
                         save_manifest(signed)
 
-                        # Keep it available for immediate validation.
                         self.security_service.signed_manifests[
                             record.evidence_id
                         ] = signed
@@ -60,18 +58,48 @@ class WindowsEvidenceProvider:
             self._records = records
 
         return self._records
-
+    
     async def resolve(self, host_id, evidence_id):
 
         if host_id != self.host_id:
+            logger.warning(
+                "Evidence resolve host mismatch",
+                extra={
+                    "requested_host_id": host_id,
+                    "provider_host_id": self.host_id,
+                    "requested_evidence_id": evidence_id,
+                },
+            )
             raise EvidenceNotFoundError(evidence_id)
 
-        for record in self._load_records():
-            if record.evidence_id == evidence_id:
-                return record
+        records = self._load_records()
+
+        matching_record = next(
+            (
+                record
+                for record in records
+                if record.evidence_id == evidence_id
+            ),
+            None,
+        )
+
+        print("\n========== EVIDENCE RESOLVE DIAGNOSTIC ==========")
+        print("Requested evidence ID:", evidence_id)
+        print("Requested host ID:", host_id)
+        print("Provider host ID:", self.host_id)
+        print("Total records collected:", len(records))
+        print("Target found:", matching_record is not None)
+        print(
+            "First 20 evidence IDs:",
+            [record.evidence_id for record in records[:20]],
+        )
+        print("=================================================\n")
+
+        if matching_record is not None:
+            return matching_record
 
         raise EvidenceNotFoundError(evidence_id)
-
+    
     async def query(
         self,
         host_id,
@@ -79,7 +107,6 @@ class WindowsEvidenceProvider:
         object_identity,
         path,
     ):
-
         if host_id != self.host_id:
             return []
 
@@ -87,7 +114,6 @@ class WindowsEvidenceProvider:
         results = []
 
         for record in self._load_records():
-
             if not start_time <= record.timestamp <= end_time:
                 continue
 
@@ -101,3 +127,4 @@ class WindowsEvidenceProvider:
             results.append(record)
 
         return results
+

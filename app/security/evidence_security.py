@@ -31,11 +31,11 @@ class EvidenceSecurityService:
 
         self.private_key_pem = private_path.read_text(encoding="utf-8")
         self.public_key_pem = public_path.read_text(encoding="utf-8")
-        self.collector_private_key_pem = collector_private_path.read_text(
-            encoding="utf-8"
+        self.collector_private_key_pem = (
+            collector_private_path.read_text(encoding="utf-8")
         )
-        self.collector_public_key_pem = collector_public_path.read_text(
-            encoding="utf-8"
+        self.collector_public_key_pem = (
+            collector_public_path.read_text(encoding="utf-8")
         )
 
         initialize_manifest_database()
@@ -63,7 +63,9 @@ class EvidenceSecurityService:
 
     def sign_evidence(self, record):
         if not record.digest:
-            raise ValueError("Cannot sign evidence without an integrity digest")
+            raise ValueError(
+                "Cannot sign evidence without an integrity digest"
+            )
 
         if record.collector_id != settings.collector_id:
             raise ValueError("Evidence collector identity mismatch")
@@ -79,16 +81,22 @@ class EvidenceSecurityService:
             collector_id=record.collector_id,
         )
 
-        return EvidenceSigningService.sign_manifest(
+        signed = EvidenceSigningService.sign_manifest(
             manifest,
             self.collector_private_key_pem,
         )
+
+        save_manifest(signed)
+        self.signed_manifests[record.evidence_id] = signed
+
+        return signed
 
     def sign_service_manifest(self, manifest):
         return EvidenceSigningService.sign_manifest(
             manifest,
             self.private_key_pem,
         )
+
     def verify_signature(self, signed):
         return EvidenceSigningService.verify_manifest(
             signed,

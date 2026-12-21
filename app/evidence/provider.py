@@ -21,17 +21,11 @@ class NormalizedEvidenceRecord:
     digest: Optional[str]
     provenance: str
 
-    # Collector identity and signing-key reference.
     collector_id: Optional[str] = None
     collection_key_id: Optional[str] = None
-
-    # Evidence must pass independent validation before it is trusted.
     integrity_verified: bool = False
 
-    # Original Windows event metadata for traceability.
     raw_event_xml: Optional[str] = None
-
-    # Original Linux audit records for integrity verification.
     raw_event_data: Optional[str] = None
 
     provider_name: Optional[str] = None
@@ -67,7 +61,7 @@ class EvidenceProvider(Protocol):
     async def resolve(
         self,
         host_id: str,
-        evidence_id: str
+        evidence_id: str,
     ) -> NormalizedEvidenceRecord:
         ...
 
@@ -76,6 +70,6 @@ class EvidenceProvider(Protocol):
         host_id: str,
         time_window: tuple[datetime, datetime],
         object_identity: Optional[ObjectIdentity],
-        path: Optional[str]
+        path: Optional[str],
     ) -> list[NormalizedEvidenceRecord]:
         ...

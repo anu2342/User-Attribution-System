@@ -6,10 +6,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from app.evidence.provider import NormalizedEvidenceRecord
-from app.security.evidence_signing import (
-    EvidenceSigningService,
-    SignedEvidenceManifest,
-)
+from app.security.evidence_signing import SignedEvidenceManifest
 from app.security.collector_trust import CollectorTrustRegistry
 
 
@@ -18,6 +15,11 @@ class EvidenceValidationResult:
     valid: bool
     evidence_id: str
     reasons: list[str]
+    digest_verified: bool = False
+    manifest_verified: bool = False
+    collector_registered: bool = False
+    signature_verified: bool = False
+    independent_source_trusted: bool = False
 
 
 class EvidenceValidator:
@@ -40,6 +42,13 @@ class EvidenceValidator:
 
         reasons = []
 
+        digest_verified = False
+        manifest_verified = False
+        collector_registered = False
+        signature_verified = False
+
+        # 1. Basic evidence checks
+
         if record.source == "SYNTHETIC_TEST_FIXTURE":
             reasons.append("Synthetic evidence is not trusted")
 
@@ -55,6 +64,8 @@ class EvidenceValidator:
         if not record.digest:
             reasons.append("Evidence integrity digest is missing")
 
+        # 2. Verify original evidence digest
+
         raw_data = (
             record.raw_event_xml
             if record.raw_event_xml is not None
@@ -62,6 +73,7 @@ class EvidenceValidator:
         )
 
         if raw_data is None:
+
             if record.raw_event_xml is None:
                 reasons.append(
                     "Original event XML is missing; digest cannot be verified"
@@ -72,11 +84,18 @@ class EvidenceValidator:
                 )
 
         elif record.digest:
+
             calculated_digest = hashlib.sha256(
                 raw_data.encode("utf-8")
             ).hexdigest()
 
-            if not hmac.compare_digest(record.digest, calculated_digest):
+            digest_verified = hmac.compare_digest(
+                record.digest,
+                calculated_digest,
+            )
+
+            if not digest_verified:
+
                 if record.raw_event_xml is not None:
                     reasons.append(
                         "Evidence integrity digest does not match original XML"
@@ -86,16 +105,21 @@ class EvidenceValidator:
                         "Evidence integrity digest does not match original data"
                     )
 
+        # 3. Check signed evidence manifest
+
         signed = self.signed_manifests.get(record.evidence_id)
 
         if signed is None:
+
             reasons.append("Signed evidence manifest is missing")
+
             reasons.append(
                 "Digest consistency checked, but independent collection "
                 "trust validation is not implemented"
             )
 
         else:
+
             manifest = signed.manifest
 
             expected_values = {
@@ -110,50 +134,99 @@ class EvidenceValidator:
             }
 
             if not isinstance(manifest, dict):
+
                 reasons.append("Signed evidence manifest is invalid")
+
             else:
+
+                mismatches = []
+
                 for field, expected in expected_values.items():
+
                     if manifest.get(field) != expected:
+                        mismatches.append(field)
+
+                if mismatches:
+
+                    for field in mismatches:
                         reasons.append(
                             f"Signed manifest does not match evidence field: {field}"
                         )
 
+                    if "collector_id" in mismatches:
+                        reasons.append(
+                            "Signed manifest collector identity mismatch"
+                        )
+
+                else:
+                    manifest_verified = True
+
+            # 4. Verify collector registration and signature
+
             if self.collector_registry is None:
+
                 reasons.append(
                     "Independent collector registry verification is not configured"
                 )
 
             elif record.collector_id and record.host_id:
-                trust_result = self.collector_registry.verify_collector(
+
+                registration = (
+                    self.collector_registry.get_registration(
+                        record.collector_id
+                    )
+                )
+
+                collector_registered = (
+                    registration is not None
+                    and registration.active
+                    and registration.host_id == record.host_id
+                )
+
+                trust_result = (
+                    self.collector_registry.verify_collector(
                         collector_id=record.collector_id,
                         host_id=record.host_id,
                         signed_manifest=signed,
+                    )
                 )
 
-                reasons.extend(trust_result.reasons)
+                if not trust_result.trusted:
+                    reasons.extend(trust_result.reasons)
 
-                if trust_result.trusted:
-                        reasons.append(
-                            "Signature verified, but independent collection "
-                            "source trust is not fully established"
-                        )
+                else:
+
+                    signature_verified = True
+
+                    reasons.append(
+                        "Signature verified, but independent collection "
+                        "source trust is not fully established"
+                    )
+
             else:
+
                 reasons.append(
                     "Evidence collector identity or host identity is missing"
                 )
 
-        # The optional trusted service key is not a substitute
-        # for independent collector verification.
-        if (
-            self.collector_registry is None
-            and self.trusted_public_key_pem
-        ):
-            reasons.append(
-                "Independent collector registry verification is not configured"
-            )
+        # 5. Local signing does not establish independent source trust.
+
+        independent_source_trusted = False
 
         return EvidenceValidationResult(
-            valid=not reasons,
+            valid=(
+                not reasons
+                and digest_verified
+                and manifest_verified
+                and collector_registered
+                and signature_verified
+                and independent_source_trusted
+            ),
             evidence_id=record.evidence_id,
             reasons=list(dict.fromkeys(reasons)),
+            digest_verified=digest_verified,
+            manifest_verified=manifest_verified,
+            collector_registered=collector_registered,
+            signature_verified=signature_verified,
+            independent_source_trusted=independent_source_trusted,
         )
