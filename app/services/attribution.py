@@ -157,7 +157,7 @@ def determine_attribution(
                 )
 
             candidate_limitations.append(
-                "Write access does not prove successful file modification."
+                "Windows write-access evidence does not independently identify the cause of the filesystem change."
             )
 
             candidates.append({
@@ -182,8 +182,7 @@ def determine_attribution(
                 for record in operation_records
             }),
             "limitations": [
-                "No independently trusted successful file-modification event was found.",
-                "Actual file modification is not independently confirmed.",
+                "No independently trusted successful file-operation evidence identifying the responsible actor was found.",
             ],
         }
 
