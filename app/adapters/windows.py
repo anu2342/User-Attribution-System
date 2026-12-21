@@ -30,19 +30,21 @@ class WindowsSecurityAdapter:
 
             if event_id == "4663":
                 file_events.append(event)
-
             elif event_id == "4624":
                 login_events.append(event)
 
         results = []
 
         for file_event in file_events:
-
-            file_time = self._parse_time(file_event["timestamp"])
+            file_time = self._parse_time(
+                file_event["timestamp"]
+            )
             raw_xml = file_event.get("raw_xml")
 
             digest = (
-                hashlib.sha256(raw_xml.encode("utf-8")).hexdigest()
+                hashlib.sha256(
+                    raw_xml.encode("utf-8")
+                ).hexdigest()
                 if isinstance(raw_xml, str) and raw_xml
                 else None
             )
@@ -53,13 +55,13 @@ class WindowsSecurityAdapter:
             matching_login = None
 
             for login in login_events:
-
-                login_time = self._parse_time(login["timestamp"])
+                login_time = self._parse_time(
+                    login["timestamp"]
+                )
 
                 same_sid = (
                     login.get("target_sid") == subject_sid
                 )
-
                 same_logon = (
                     str(login.get("target_logon_id", "")).lower()
                     == str(logon_id or "").lower()
@@ -74,17 +76,20 @@ class WindowsSecurityAdapter:
                     ):
                         matching_login = login
 
-            access_mask = str(file_event.get("access_mask", ""))
+            access_mask = str(
+                file_event.get("access_mask", "")
+            )
 
             try:
                 access_value = int(access_mask, 0)
             except (ValueError, TypeError):
                 access_value = 0
 
-            # Write access does not independently prove modification.
             has_write_access = bool(access_value & 0x6)
 
-            operation = "WRITE_ACCESS" if has_write_access else None
+            manifest = file_event.get("collector_manifest")
+            signature = file_event.get("collector_signature")
+            algorithm = file_event.get("collector_algorithm")
 
             record = NormalizedEvidenceRecord(
                 evidence_id=f"WIN-{file_event['record_id']}",
@@ -94,10 +99,20 @@ class WindowsSecurityAdapter:
                 host_id=self.host_id,
                 boot_id=self.boot_id,
                 digest=digest,
-                provenance="Parsed Windows Security Event Log record",
+                provenance=(
+                    "Windows Security Event Log collected by UASCollector"
+                ),
 
-                collector_id=self.collector_id,
-                collection_key_id=self.collection_key_id,
+                collector_id=file_event.get(
+                    "collector_id", self.collector_id
+                ),
+                collection_key_id=file_event.get(
+                    "collection_key_id",
+                    self.collection_key_id,
+                ),
+                collector_manifest=manifest,
+                collector_signature=signature,
+                collector_algorithm=algorithm,
 
                 raw_event_xml=raw_xml,
                 provider_name=file_event.get("provider_name"),
@@ -107,8 +122,11 @@ class WindowsSecurityAdapter:
 
                 file_path=file_event.get("object_name"),
                 object_identity=None,
-                event_type=operation,
-                operation_successful=None,
+                event_type=(
+                    "WRITE_ACCESS" if has_write_access else None
+                ),
+                operation_successful=False,
+
                 principal_id=subject_sid,
                 username=file_event.get("subject_username"),
                 domain=file_event.get("subject_domain"),
@@ -127,7 +145,6 @@ class WindowsSecurityAdapter:
                 session_type=(
                     "WINDOWS_LOGON" if matching_login else None
                 ),
-
                 coverage_gaps=[],
             )
 
@@ -151,9 +168,10 @@ class WindowsSecurityAdapter:
                     "Original Windows event XML is missing"
                 )
 
-            record.coverage_gaps.append(
-                "Windows event authenticity and integrity have not been independently validated"
-            )
+            if not manifest or not signature:
+                record.coverage_gaps.append(
+                    "Independent collector attestation is missing"
+                )
 
             results.append(record)
 
@@ -161,7 +179,6 @@ class WindowsSecurityAdapter:
 
     @staticmethod
     def _parse_time(value: str) -> datetime:
-
         result = datetime.fromisoformat(
             value.replace("Z", "+00:00")
         )

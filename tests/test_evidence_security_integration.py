@@ -1,21 +1,23 @@
-
 import hashlib
 from datetime import datetime, timezone
 
 from app.evidence.provider import NormalizedEvidenceRecord
-from app.security.evidence_security import EvidenceSecurityService
+from app.security.evidence_signing import EvidenceSigningService
+from app.security.collector_trust import CollectorTrustRegistry
 from app.services.evidence_validation import EvidenceValidator
 
 
-def test_signed_evidence_reaches_validator():
-
-    security_service = EvidenceSecurityService()
-
+def test_collector_signed_evidence_reaches_validator():
     raw_event_xml = (
         "<Event><System><EventID>4663</EventID></System></Event>"
     )
 
+    private_key_pem, public_key_pem = (
+        EvidenceSigningService.generate_key_pair()
+    )
+
     record = NormalizedEvidenceRecord(
+        raw_event_xml=raw_event_xml,
         evidence_id="UAS-INTEGRATION-001",
         source="WINDOWS_SECURITY",
         native_record_id="4663-TEST-001",
@@ -27,26 +29,49 @@ def test_signed_evidence_reaches_validator():
         ).hexdigest(),
         provenance="Security integration test",
         collector_id="UAS-LOCAL-COLLECTOR",
-        raw_event_xml=raw_event_xml,
     )
 
-    signed = security_service.sign_evidence(record)
+    manifest = EvidenceSigningService.create_manifest(
+        evidence_id=record.evidence_id,
+        source=record.source,
+        native_record_id=record.native_record_id,
+        host_id=record.host_id,
+        timestamp=record.timestamp.isoformat(),
+        digest=record.digest,
+        provenance=record.provenance,
+        collector_id=record.collector_id,
+    )
+
+    signed = EvidenceSigningService.sign_manifest(
+        manifest,
+        private_key_pem,
+    )
+
+    approved_fingerprint = EvidenceSigningService.fingerprint(
+        public_key_pem
+    )
+
+    registry = CollectorTrustRegistry(
+        approved_fingerprint=approved_fingerprint
+    )
+
+    registry.register_collector(
+        collector_id=record.collector_id,
+        host_id=record.host_id,
+        public_key_pem=public_key_pem,
+    )
 
     validator = EvidenceValidator(
-        trusted_public_key_pem=security_service.public_key_pem,
-        signed_manifests=security_service.signed_manifests,
-        collector_registry=security_service.collector_registry,
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=registry,
     )
 
     result = validator.validate(record)
-
-    assert signed.manifest["evidence_id"] == record.evidence_id
-    assert security_service.verify_signature(signed) is True
 
     assert result.digest_verified is True
     assert result.manifest_verified is True
     assert result.collector_registered is True
     assert result.signature_verified is True
-
-    assert result.independent_source_trusted is False
-    assert result.valid is False
+    assert result.independent_source_trusted is True
+    assert result.valid is True
+    assert result.reasons == []

@@ -68,70 +68,117 @@ function Convert-SecurityEvent($event) {
     return $record
 }
 
-$fileEvents = @(
-    Get-WinEvent -FilterHashtable @{
-        LogName = 'Security'
-        Id = 4663
-    } -MaxEvents MAX_EVENTS
-)
+try {
+    # Query file-access events only once.
+    $fileEvents = @(
+        Get-WinEvent -FilterHashtable @{
+            LogName = 'Security'
+            Id = 4663
+        } -MaxEvents MAX_EVENTS -ErrorAction Stop
+    )
 
-$output = [System.Collections.Generic.List[object]]::new()
-$seenLogons = @{}
-
-foreach ($fileEvent in $fileEvents) {
-    $fileRecord = Convert-SecurityEvent $fileEvent
-    $output.Add($fileRecord)
-
-    $sid = [string]$fileRecord.subject_sid
-    $logonId = [string]$fileRecord.subject_logon_id
-
-    if (
-        [string]::IsNullOrWhiteSpace($sid) -or
-        [string]::IsNullOrWhiteSpace($logonId)
-    ) {
-        continue
+    if ($fileEvents.Count -eq 0) {
+        Write-Output "[]"
+        exit 0
     }
-    $fileTime = [DateTimeOffset]::Parse(
-        $fileRecord.timestamp
-    ).LocalDateTime
 
-    $startTime = $fileTime.AddHours(-CORRELATION_HOURS)
+    $fileRecords = @(
+        foreach ($event in $fileEvents) {
+            Convert-SecurityEvent $event
+        }
+    )
 
+    # Determine the earliest and latest file event timestamps.
+    $fileTimes = @(
+        foreach ($record in $fileRecords) {
+            [DateTimeOffset]::Parse(
+                $record.timestamp
+            ).LocalDateTime
+        }
+    )
+
+    $startTime = ($fileTimes | Measure-Object -Minimum).Minimum
+    $endTime = ($fileTimes | Measure-Object -Maximum).Maximum
+
+    $startTime = $startTime.AddHours(-CORRELATION_HOURS)
+
+    # Query login events once for the entire correlation window.
     $loginEvents = @(
         Get-WinEvent -FilterHashtable @{
             LogName = 'Security'
             Id = 4624
             StartTime = $startTime
-            EndTime = $fileTime
-        } -MaxEvents 1000 |
-        Sort-Object TimeCreated -Descending
+            EndTime = $endTime
+        } -MaxEvents 10000 -ErrorAction SilentlyContinue
     )
 
-    foreach ($loginEvent in $loginEvents) {
-        $loginRecord = Convert-SecurityEvent $loginEvent
+    $loginRecords = @(
+        foreach ($event in $loginEvents) {
+            Convert-SecurityEvent $event
+        }
+    )
 
-        $sameSid = (
-            $loginRecord.target_sid -eq $sid
-        )
+    $output = [System.Collections.Generic.List[object]]::new()
+    $seenLogons = @{}
 
-        $sameLogon = (
-            [string]$loginRecord.target_logon_id -ieq $logonId
-        )
+    foreach ($fileRecord in $fileRecords) {
+        $output.Add($fileRecord)
 
-        if ($sameSid -and $sameLogon) {
+        $sid = [string]$fileRecord.subject_sid
+        $logonId = [string]$fileRecord.subject_logon_id
+
+        if (
+            [string]::IsNullOrWhiteSpace($sid) -or
+            [string]::IsNullOrWhiteSpace($logonId)
+        ) {
+            continue
+        }
+
+        $fileTime = [DateTimeOffset]::Parse(
+            $fileRecord.timestamp
+        ).UtcDateTime
+
+        $matchingLogin = $null
+        $matchingLoginTime = [DateTime]::MinValue
+
+        foreach ($login in $loginRecords) {
+            if (
+                $login.target_sid -ne $sid -or
+                [string]$login.target_logon_id -ine $logonId
+            ) {
+                continue
+            }
+
+            $loginTime = [DateTimeOffset]::Parse(
+                $login.timestamp
+            ).UtcDateTime
+
+            if (
+                $loginTime -le $fileTime -and
+                $loginTime -gt $matchingLoginTime
+            ) {
+                $matchingLogin = $login
+                $matchingLoginTime = $loginTime
+            }
+        }
+
+        if ($null -ne $matchingLogin) {
             $key = "$sid|$logonId"
 
             if (-not $seenLogons.ContainsKey($key)) {
                 $seenLogons[$key] = $true
-                $output.Add($loginRecord)
+                $output.Add($matchingLogin)
             }
-
-            break
         }
     }
-}
 
-ConvertTo-Json -InputObject @($output.ToArray()) -Depth 5 -Compress
+    ConvertTo-Json -InputObject @($output.ToArray()) `
+        -Depth 5 -Compress
+}
+catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
 '''
 
         script = script.replace(
@@ -162,8 +209,13 @@ ConvertTo-Json -InputObject @($output.ToArray()) -Depth 5 -Compress
                 ],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=180,
             )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                "Windows Security event collection exceeded "
+                "180 seconds"
+            ) from exc
         finally:
             script_path.unlink(missing_ok=True)
 

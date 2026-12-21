@@ -1,9 +1,7 @@
-
 import pytest
 
 from app.security.collector_trust import CollectorTrustRegistry
 from app.security.evidence_signing import EvidenceSigningService
-
 
 
 def create_signed_manifest(private_key, collector_id="COLLECTOR-WIN-001"):
@@ -18,19 +16,17 @@ def create_signed_manifest(private_key, collector_id="COLLECTOR-WIN-001"):
         collector_id=collector_id,
     )
 
-    return EvidenceSigningService.sign_manifest(
-        manifest,
-        private_key,
-    )
-
+    return EvidenceSigningService.sign_manifest(manifest, private_key)
 
 
 def setup_registry():
-    private_key, public_key = (
-        EvidenceSigningService.generate_key_pair()
-    )
+    private_key, public_key = EvidenceSigningService.generate_key_pair()
 
-    registry = CollectorTrustRegistry()
+    approved_fingerprint = EvidenceSigningService.fingerprint(public_key)
+
+    registry = CollectorTrustRegistry(
+        approved_fingerprint=approved_fingerprint
+    )
 
     registry.register_collector(
         collector_id="COLLECTOR-WIN-001",
@@ -43,10 +39,7 @@ def setup_registry():
 
 def test_register_collector():
     registry, _ = setup_registry()
-
-    registration = registry.get_registration(
-        "COLLECTOR-WIN-001"
-    )
+    registration = registry.get_registration("COLLECTOR-WIN-001")
 
     assert registration is not None
     assert registration.host_id == "HOST-WIN-001"
@@ -56,10 +49,7 @@ def test_register_collector():
 
 def test_reject_duplicate_collector():
     registry, _ = setup_registry()
-
-    registration = registry.get_registration(
-        "COLLECTOR-WIN-001"
-    )
+    registration = registry.get_registration("COLLECTOR-WIN-001")
 
     with pytest.raises(ValueError):
         registry.register_collector(
@@ -71,7 +61,6 @@ def test_reject_duplicate_collector():
 
 def test_verify_registered_collector():
     registry, private_key = setup_registry()
-
     signed = create_signed_manifest(private_key)
 
     result = registry.verify_collector(
@@ -86,7 +75,6 @@ def test_verify_registered_collector():
 
 def test_reject_unknown_collector():
     registry, private_key = setup_registry()
-
     signed = create_signed_manifest(private_key)
 
     result = registry.verify_collector(
@@ -101,7 +89,6 @@ def test_reject_unknown_collector():
 
 def test_reject_host_identity_mismatch():
     registry, private_key = setup_registry()
-
     signed = create_signed_manifest(private_key)
 
     result = registry.verify_collector(
@@ -117,9 +104,7 @@ def test_reject_host_identity_mismatch():
 def test_reject_revoked_collector():
     registry, private_key = setup_registry()
 
-    assert registry.revoke_collector(
-        "COLLECTOR-WIN-001"
-    ) is True
+    assert registry.revoke_collector("COLLECTOR-WIN-001") is True
 
     signed = create_signed_manifest(private_key)
 
@@ -135,11 +120,7 @@ def test_reject_revoked_collector():
 
 def test_reject_invalid_signature():
     registry, _ = setup_registry()
-
-    other_private_key, _ = (
-        EvidenceSigningService.generate_key_pair()
-    )
-
+    other_private_key, _ = EvidenceSigningService.generate_key_pair()
     signed = create_signed_manifest(other_private_key)
 
     result = registry.verify_collector(
@@ -157,7 +138,6 @@ def test_reject_invalid_signature():
 
 def test_reject_empty_collector_id():
     registry = CollectorTrustRegistry()
-
     _, public_key = EvidenceSigningService.generate_key_pair()
 
     with pytest.raises(ValueError):
@@ -167,9 +147,9 @@ def test_reject_empty_collector_id():
             public_key_pem=public_key,
         )
 
+
 def test_reject_manifest_signed_for_different_collector():
     registry, private_key = setup_registry()
-
     signed = create_signed_manifest(
         private_key,
         collector_id="COLLECTOR-OTHER",
@@ -182,7 +162,4 @@ def test_reject_manifest_signed_for_different_collector():
     )
 
     assert result.trusted is False
-    assert (
-        "Signed manifest collector identity mismatch"
-        in result.reasons
-    )
+    assert "Signed manifest collector identity mismatch" in result.reasons

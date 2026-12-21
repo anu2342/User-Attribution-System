@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Optional
 
+from app.config import settings
 from app.security.evidence_signing import (
     EvidenceSigningService,
     SignedEvidenceManifest,
@@ -32,9 +33,23 @@ class CollectorTrustResult:
 
 class CollectorTrustRegistry:
 
-    def __init__(self, persist=False):
+    def __init__(
+        self,
+        persist: bool = False,
+        approved_fingerprint: Optional[str] = None,
+    ):
         self.persist = persist
         self._collectors = {}
+
+        configured_fingerprint = (
+            settings.approved_collector_fingerprint
+            if approved_fingerprint is None
+            else approved_fingerprint
+        )
+
+        self.approved_fingerprint = (
+            configured_fingerprint.strip().lower()
+        )
 
         if self.persist:
             initialize_collector_database()
@@ -67,9 +82,19 @@ class CollectorTrustRegistry:
         if collector_id in self._collectors:
             raise ValueError("Collector is already registered")
 
+        if not self.approved_fingerprint:
+            raise ValueError(
+                "No independently approved collector fingerprint is configured"
+            )
+
         fingerprint = EvidenceSigningService.fingerprint(
             public_key_pem
-        )
+        ).lower()
+
+        if fingerprint != self.approved_fingerprint:
+            raise ValueError(
+                "Collector public key does not match the approved fingerprint"
+            )
 
         registration = CollectorRegistration(
             collector_id=collector_id,
@@ -86,7 +111,6 @@ class CollectorTrustRegistry:
         return registration
 
     def revoke_collector(self, collector_id: str) -> bool:
-
         registration = self._collectors.get(collector_id)
 
         if registration is None:
@@ -103,7 +127,6 @@ class CollectorTrustRegistry:
         self,
         collector_id: str,
     ) -> Optional[CollectorRegistration]:
-
         return self._collectors.get(collector_id)
 
     def verify_collector(
@@ -118,7 +141,6 @@ class CollectorTrustRegistry:
 
         if registration is None:
             reasons.append("Collector is not registered")
-
         else:
             if not registration.active:
                 reasons.append("Collector registration is revoked")
@@ -126,12 +148,25 @@ class CollectorTrustRegistry:
             if registration.host_id != host_id:
                 reasons.append("Collector host identity mismatch")
 
-            current_fingerprint = EvidenceSigningService.fingerprint(
-                registration.public_key_pem
+            current_fingerprint = (
+                EvidenceSigningService.fingerprint(
+                    registration.public_key_pem
+                ).lower()
             )
 
-            if current_fingerprint != registration.fingerprint:
-                reasons.append("Collector public key fingerprint mismatch")
+            if current_fingerprint != registration.fingerprint.lower():
+                reasons.append(
+                    "Collector public key fingerprint mismatch"
+                )
+
+            if not self.approved_fingerprint:
+                reasons.append(
+                    "No independently approved collector fingerprint is configured"
+                )
+            elif current_fingerprint != self.approved_fingerprint:
+                reasons.append(
+                    "Collector key does not match the independently approved fingerprint"
+                )
 
             manifest = getattr(signed_manifest, "manifest", None)
 
@@ -139,16 +174,22 @@ class CollectorTrustRegistry:
                 reasons.append("Signed evidence manifest is invalid")
             else:
                 if manifest.get("collector_id") != collector_id:
-                    reasons.append("Signed manifest collector identity mismatch")
+                    reasons.append(
+                        "Signed manifest collector identity mismatch"
+                    )
 
                 if manifest.get("host_id") != host_id:
-                    reasons.append("Signed manifest host identity mismatch")
+                    reasons.append(
+                        "Signed manifest host identity mismatch"
+                    )
 
             if not EvidenceSigningService.verify_manifest(
                 signed_manifest,
                 registration.public_key_pem,
             ):
-                reasons.append("Collector evidence signature verification failed")
+                reasons.append(
+                    "Collector evidence signature verification failed"
+                )
 
         return CollectorTrustResult(
             trusted=not reasons,

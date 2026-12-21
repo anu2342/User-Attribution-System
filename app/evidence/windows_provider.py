@@ -1,11 +1,11 @@
 
+import json
+from pathlib import Path
+
 from app.adapters.windows import WindowsSecurityAdapter
-from app.adapters.windows_collector import (
-    WindowsSecurityEventCollector,
-)
 from app.evidence.provider import EvidenceNotFoundError
 from app.config import settings
-from app.database.manifests import save_manifest
+from app.security.evidence_signing import SignedEvidenceManifest
 from app.security.logging_config import logger
 
 
@@ -13,16 +13,16 @@ class WindowsEvidenceProvider:
 
     def __init__(
         self,
-        host_id: str,
+        host_id,
         boot_id=None,
-        max_events: int = 100,
-        correlation_hours: int = 168,
         security_service=None,
+        max_events=100,
+        correlation_hours=168,
     ):
         self.host_id = host_id
         self.security_service = security_service
-
-        self.collector = WindowsSecurityEventCollector()
+        self.max_events = max_events
+        self.correlation_hours = correlation_hours
 
         self.adapter = WindowsSecurityAdapter(
             host_id=host_id,
@@ -31,75 +31,137 @@ class WindowsEvidenceProvider:
             collection_key_id=settings.collection_key_id,
         )
 
-        self.max_events = max_events
-        self.correlation_hours = correlation_hours
+        self.output_path = Path(
+            r"C:\Users\UASCollector\AppData\Local\UAS\collector_output.json"
+        )
 
         self._records = None
 
     def _load_records(self):
-        if self._records is None:
-            raw_events = self.collector.collect(
-                max_events=self.max_events,
-                correlation_hours=self.correlation_hours,
+        if self._records is not None:
+            return self._records
+
+        if not self.output_path.is_file():
+            raise RuntimeError(
+                f"Independent collector output not found: {self.output_path}"
             )
 
-            records = self.adapter.normalize(raw_events)
+        try:
+            with self.output_path.open("r", encoding="utf-8") as file:
+                events = json.load(file)
 
-            if self.security_service is not None:
-                for record in records:
-                    if record.digest:
-                        signed = self.security_service.sign_evidence(record)
-                        save_manifest(signed)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logger.error("Unable to read collector output: %s", str(exc))
+            raise RuntimeError(
+                "Unable to read independent Windows collector output"
+            ) from exc
 
-                        self.security_service.signed_manifests[
-                            record.evidence_id
-                        ] = signed
+        if not isinstance(events, list) or not events:
+            raise RuntimeError(
+                "Independent collector output must be a non-empty JSON list"
+            )
 
-            self._records = records
+        signed_manifests = {}
 
-        return self._records
-    
+        for event in events:
+            if not isinstance(event, dict):
+                raise RuntimeError("Invalid collector event record")
+
+            manifest = event.get("collector_manifest")
+            signature = event.get("collector_signature")
+            algorithm = event.get("collector_algorithm")
+
+            if not isinstance(manifest, dict) or not signature:
+                raise RuntimeError(
+                    "Collector evidence is missing its signed manifest or signature"
+                )
+
+            if algorithm != "Ed25519":
+                raise RuntimeError(
+                    "Unsupported collector signature algorithm"
+                )
+
+            if event.get("collector_id") != settings.collector_id:
+                raise RuntimeError(
+                    "Collector identity does not match configured identity"
+                )
+
+            if event.get("collection_key_id") != settings.collection_key_id:
+                raise RuntimeError(
+                    "Collector key ID does not match configured key ID"
+                )
+
+            evidence_id = manifest.get("evidence_id")
+
+            if not isinstance(evidence_id, str) or not evidence_id:
+                raise RuntimeError(
+                    "Collector manifest has no valid evidence ID"
+                )
+
+            if evidence_id in signed_manifests:
+                raise RuntimeError(
+                    f"Duplicate signed manifest: {evidence_id}"
+                )
+
+            signed_manifests[evidence_id] = SignedEvidenceManifest(
+                manifest=manifest,
+                signature=signature,
+                algorithm=algorithm,
+            )
+
+        try:
+            records = self.adapter.normalize(events)
+        except Exception as exc:
+            logger.exception(
+                "Failed to normalize independent collector evidence"
+            )
+            raise RuntimeError(
+                "Unable to normalize independent collector evidence"
+            ) from exc
+
+        record_ids = {record.evidence_id for record in records}
+
+        if len(record_ids) != len(records):
+            raise RuntimeError(
+                "Normalized collector evidence contains duplicate IDs"
+            )
+
+        missing_manifests = record_ids - set(signed_manifests)
+
+        if missing_manifests:
+            raise RuntimeError(
+                "Some normalized evidence records have no matching signed manifest"
+            )
+
+        if self.security_service is not None:
+            self.security_service.signed_manifests.update(
+                signed_manifests
+            )
+
+        self._records = records
+
+        logger.info(
+            "Loaded %s collector records and %s original signed manifests",
+            len(records),
+            len(signed_manifests),
+        )
+
+        return records
+
     async def resolve(self, host_id, evidence_id):
-
         if host_id != self.host_id:
-            logger.warning(
-                "Evidence resolve host mismatch",
-                extra={
-                    "requested_host_id": host_id,
-                    "provider_host_id": self.host_id,
-                    "requested_evidence_id": evidence_id,
-                },
+            raise EvidenceNotFoundError(
+                "Evidence host does not match provider host"
             )
-            raise EvidenceNotFoundError(evidence_id)
 
-        records = self._load_records()
+        for record in self._load_records():
+            if record.evidence_id == evidence_id:
+                return record
 
-        matching_record = next(
-            (
-                record
-                for record in records
-                if record.evidence_id == evidence_id
-            ),
-            None,
+        raise EvidenceNotFoundError(
+            f"Evidence not found: {evidence_id}"
         )
 
-        print("\n========== EVIDENCE RESOLVE DIAGNOSTIC ==========")
-        print("Requested evidence ID:", evidence_id)
-        print("Requested host ID:", host_id)
-        print("Provider host ID:", self.host_id)
-        print("Total records collected:", len(records))
-        print("Target found:", matching_record is not None)
-        print(
-            "First 20 evidence IDs:",
-            [record.evidence_id for record in records[:20]],
-        )
-        print("=================================================\n")
-
-        if matching_record is not None:
-            return matching_record
-
-        raise EvidenceNotFoundError(evidence_id)
-    
     async def query(
         self,
         host_id,
@@ -110,21 +172,17 @@ class WindowsEvidenceProvider:
         if host_id != self.host_id:
             return []
 
-        start_time, end_time = time_window
-        results = []
+        records = self._load_records()
+        start, end = time_window
 
-        for record in self._load_records():
-            if not start_time <= record.timestamp <= end_time:
-                continue
-
-            if object_identity is not None:
-                if record.object_identity != object_identity:
-                    continue
-            elif path is not None:
-                if record.file_path != path:
-                    continue
-
-            results.append(record)
-
-        return results
-
+        return [
+            record
+            for record in records
+            if (
+                start <= record.timestamp <= end
+                and (
+                    path is None
+                    or record.file_path == path
+                )
+            )
+        ]

@@ -73,7 +73,6 @@ class EvidenceValidator:
         )
 
         if raw_data is None:
-
             if record.raw_event_xml is None:
                 reasons.append(
                     "Original event XML is missing; digest cannot be verified"
@@ -84,7 +83,6 @@ class EvidenceValidator:
                 )
 
         elif record.digest:
-
             calculated_digest = hashlib.sha256(
                 raw_data.encode("utf-8")
             ).hexdigest()
@@ -95,7 +93,6 @@ class EvidenceValidator:
             )
 
             if not digest_verified:
-
                 if record.raw_event_xml is not None:
                     reasons.append(
                         "Evidence integrity digest does not match original XML"
@@ -105,21 +102,18 @@ class EvidenceValidator:
                         "Evidence integrity digest does not match original data"
                     )
 
-        # 3. Check signed evidence manifest
+        # 3. Verify signed evidence manifest
 
         signed = self.signed_manifests.get(record.evidence_id)
 
         if signed is None:
-
             reasons.append("Signed evidence manifest is missing")
-
             reasons.append(
                 "Digest consistency checked, but independent collection "
                 "trust validation is not implemented"
             )
 
         else:
-
             manifest = signed.manifest
 
             expected_values = {
@@ -134,20 +128,16 @@ class EvidenceValidator:
             }
 
             if not isinstance(manifest, dict):
-
                 reasons.append("Signed evidence manifest is invalid")
 
             else:
-
                 mismatches = []
 
                 for field, expected in expected_values.items():
-
                     if manifest.get(field) != expected:
                         mismatches.append(field)
 
                 if mismatches:
-
                     for field in mismatches:
                         reasons.append(
                             f"Signed manifest does not match evidence field: {field}"
@@ -164,13 +154,11 @@ class EvidenceValidator:
             # 4. Verify collector registration and signature
 
             if self.collector_registry is None:
-
                 reasons.append(
                     "Independent collector registry verification is not configured"
                 )
 
             elif record.collector_id and record.host_id:
-
                 registration = (
                     self.collector_registry.get_registration(
                         record.collector_id
@@ -193,35 +181,36 @@ class EvidenceValidator:
 
                 if not trust_result.trusted:
                     reasons.extend(trust_result.reasons)
-
                 else:
-
                     signature_verified = True
 
-                    reasons.append(
-                        "Signature verified, but independent collection "
-                        "source trust is not fully established"
-                    )
-
             else:
-
                 reasons.append(
                     "Evidence collector identity or host identity is missing"
                 )
 
-        # 5. Local signing does not establish independent source trust.
+        # 5. Establish independent source trust
 
-        independent_source_trusted = False
+        independent_source_trusted = (
+            digest_verified
+            and manifest_verified
+            and collector_registered
+            and signature_verified
+        )
+
+        # 6. Final validation
+
+        valid = (
+            not reasons
+            and digest_verified
+            and manifest_verified
+            and collector_registered
+            and signature_verified
+            and independent_source_trusted
+        )
 
         return EvidenceValidationResult(
-            valid=(
-                not reasons
-                and digest_verified
-                and manifest_verified
-                and collector_registered
-                and signature_verified
-                and independent_source_trusted
-            ),
+            valid=valid,
             evidence_id=record.evidence_id,
             reasons=list(dict.fromkeys(reasons)),
             digest_verified=digest_verified,

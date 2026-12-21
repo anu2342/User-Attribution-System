@@ -25,6 +25,11 @@ class NormalizedEvidenceRecord:
     collection_key_id: Optional[str] = None
     integrity_verified: bool = False
 
+    # Independent collector attestation
+    collector_manifest: Optional[dict] = None
+    collector_signature: Optional[str] = None
+    collector_algorithm: Optional[str] = None
+
     raw_event_xml: Optional[str] = None
     raw_event_data: Optional[str] = None
 

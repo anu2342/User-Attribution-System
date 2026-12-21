@@ -17,7 +17,6 @@ async def lifespan(app: FastAPI):
 
     yield
 
-
 app = FastAPI(
     title="User Attribution Service",
     description="Evidence-based file operation user attribution API",
