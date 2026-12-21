@@ -64,7 +64,7 @@ This demonstrates the distinction between cryptographic integrity and independen
 
 The latest recorded local test result:
 
-**84 passed**
+**81 passed**
 
 This result applies to the current local automated test suite and does not establish production readiness.
 
