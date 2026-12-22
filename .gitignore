@@ -47,3 +47,5 @@ logs/
 
 # Keep the safe example environment template
 !.env.example
+
+.venv-linux312/
