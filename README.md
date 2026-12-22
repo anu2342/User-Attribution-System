@@ -1,4 +1,4 @@
-# User Attribution System (UAS)
+﻿# User Attribution System (UAS)
 
 **A Python-based cybersecurity investigation system for correlating operating-system file activity with user identities and login sessions.**
 
@@ -88,27 +88,27 @@ flowchart TD
 
 ```text
 UAS_Project/
-├── app/
-│   ├── adapters/
-│   ├── api/
-│   ├── database/
-│   ├── evidence/
-│   ├── models/
-│   ├── security/
-│   ├── services/
-│   ├── workers/
-│   └── main.py
-├── docs/
-├── scripts/
-├── tests/
-├── logs/
-├── .env.example
-├── .gitignore
-├── pytest.ini
-├── requirements.txt
-├── sample_request.json
-├── TEST_RESULTS.txt
-└── README.md
+â”œâ”€â”€ app/
+â”‚   â”œâ”€â”€ adapters/
+â”‚   â”œâ”€â”€ api/
+â”‚   â”œâ”€â”€ database/
+â”‚   â”œâ”€â”€ evidence/
+â”‚   â”œâ”€â”€ models/
+â”‚   â”œâ”€â”€ security/
+â”‚   â”œâ”€â”€ services/
+â”‚   â”œâ”€â”€ workers/
+â”‚   â””â”€â”€ main.py
+â”œâ”€â”€ docs/
+â”œâ”€â”€ scripts/
+â”œâ”€â”€ tests/
+â”œâ”€â”€ logs/
+â”œâ”€â”€ .env.example
+â”œâ”€â”€ .gitignore
+â”œâ”€â”€ pytest.ini
+â”œâ”€â”€ requirements.txt
+â”œâ”€â”€ sample_request.json
+â”œâ”€â”€ TEST_RESULTS.txt
+â””â”€â”€ README.md
 ```
 ### Step 5: Start the Application
 
@@ -220,7 +220,7 @@ Run the complete test suite:
 ### Latest Verified Test Result
 
 ```text
-84 passed in 1.03s
+81 passed in 0.85s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
@@ -257,7 +257,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
-- 84 automated tests passing in the latest local run.
+- 81 automated tests passing in the latest local run.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository
@@ -269,3 +269,4 @@ GitHub: https://github.com/anu2342/User-Attribution-System
 **Cybersecurity Engineering Project**
 
 User Attribution System (UAS)
+
