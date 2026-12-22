@@ -1,8 +1,9 @@
 
 import hashlib
 import re
+import sys
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from app.evidence.provider import (
     NormalizedEvidenceRecord,
@@ -41,11 +42,36 @@ class LinuxAuditAdapter:
         boot_id: Optional[str] = None,
         collector_id: Optional[str] = None,
         collection_key_id: Optional[str] = None,
+        uid_resolver: Optional[Callable[[str], Optional[str]]] = None,
     ):
         self.host_id = host_id
         self.boot_id = boot_id
         self.collector_id = collector_id
         self.collection_key_id = collection_key_id
+        self.uid_resolver = uid_resolver
+
+    def _resolve_username(self, uid: Optional[str]) -> Optional[str]:
+        """Resolve a numeric Linux UID to a username."""
+
+        if uid is None or uid == "4294967295":
+            return None
+
+        if self.uid_resolver is not None:
+            try:
+                return self.uid_resolver(uid)
+            except (KeyError, ValueError, OSError):
+                return None
+
+        if not sys.platform.startswith("linux"):
+            return None
+
+        try:
+            import pwd
+
+            return pwd.getpwuid(int(uid)).pw_name
+
+        except (ImportError, KeyError, ValueError, OSError):
+            return None
 
     def normalize(
         self,
@@ -73,7 +99,6 @@ class LinuxAuditAdapter:
             event_id = event_match.group(1)
 
             events.setdefault(event_id, []).append(fields)
-
             raw_event_lines.setdefault(event_id, []).append(line)
 
         results = []
@@ -99,12 +124,10 @@ class LinuxAuditAdapter:
 
             timestamp = parse_audit_timestamp(event_id)
 
-            # Preserve original audit lines for this event.
             raw_event_data = "\n".join(
                 raw_event_lines[event_id]
             )
 
-            # Calculate SHA-256 over the retained original data.
             digest = hashlib.sha256(
                 raw_event_data.encode("utf-8")
             ).hexdigest()
@@ -134,6 +157,14 @@ class LinuxAuditAdapter:
                 else None
             )
 
+            effective_uid = syscall.get("euid")
+            audit_uid = syscall.get("auid")
+
+            valid_audit_uid = (
+                None if audit_uid in (None, "4294967295")
+                else audit_uid
+            )
+
             record = NormalizedEvidenceRecord(
                 evidence_id=f"LINUX-{event_id}",
                 source="LINUX_AUDIT",
@@ -153,19 +184,20 @@ class LinuxAuditAdapter:
                 object_identity=identity,
                 event_type=operation,
                 operation_successful=True,
-                principal_id=syscall.get("euid"),
-                username=None,
+
+                principal_id=effective_uid,
+                username=self._resolve_username(effective_uid),
                 domain=None,
                 account_type="UNKNOWN",
-                login_principal_id=(
-                    None if syscall.get("auid") in (None, "4294967295")
-                    else syscall.get("auid")
-                ),
-                login_username=None,
+
+                login_principal_id=valid_audit_uid,
+                login_username=self._resolve_username(valid_audit_uid),
+
                 session_id=(
                     None if syscall.get("ses") in (None, "4294967295")
                     else syscall.get("ses")
                 ),
+
                 session_type="LINUX_AUDIT",
                 coverage_gaps=[]
             )

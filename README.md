@@ -220,7 +220,7 @@ Run the complete test suite:
 ### Latest Verified Test Result
 
 ```text
-90 passed in 0.81s
+92 passed in 0.73s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
@@ -257,7 +257,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
-- 90 automated tests passing in the latest local run.
+- 92 automated tests passing in the latest local run.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository

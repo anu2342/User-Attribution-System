@@ -72,3 +72,42 @@ def test_missing_login_user_is_unknown():
     assert len(results) == 1
     assert results[0].login_principal_id is None
     assert results[0].session_id is None
+def test_linux_uid_username_resolution():
+
+    lines = [
+        'type=SYSCALL msg=audit(1797422400.123:1003): success=yes auid=1000 euid=1001 ses=10',
+        'type=PATH msg=audit(1797422400.123:1003): name="/tmp/test.txt" inode=200 dev=08:01 nametype=CREATE'
+    ]
+
+    adapter = LinuxAuditAdapter(
+        "HOST-001",
+        uid_resolver=lambda uid: {
+            "1000": "loginuser",
+            "1001": "effectiveuser"
+        }.get(uid)
+    )
+
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].username == "effectiveuser"
+    assert results[0].login_username == "loginuser"
+
+
+def test_linux_unknown_uid_returns_none():
+
+    lines = [
+        'type=SYSCALL msg=audit(1797422400.123:1004): success=yes auid=9999 euid=9998 ses=10',
+        'type=PATH msg=audit(1797422400.123:1004): name="/tmp/test.txt" inode=200 dev=08:01 nametype=CREATE'
+    ]
+
+    adapter = LinuxAuditAdapter(
+        "HOST-001",
+        uid_resolver=lambda uid: None
+    )
+
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].username is None
+    assert results[0].login_username is None
