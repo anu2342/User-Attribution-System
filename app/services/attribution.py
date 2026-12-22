@@ -1,3 +1,4 @@
+
 from app.evidence.provider import NormalizedEvidenceRecord
 
 
@@ -33,6 +34,19 @@ def is_trusted_evidence(record):
     )
 
 
+def get_process_evidence(records):
+    """Return process details captured in the original operation evidence."""
+    return [
+        {
+            "process_id": record.process_id,
+            "process_name": record.process_name,
+            "evidence_id": record.evidence_id,
+        }
+        for record in records
+        if record.process_id or record.process_name
+    ]
+
+
 def determine_attribution(
     records: list[NormalizedEvidenceRecord],
     expected_event_type: str,
@@ -56,6 +70,7 @@ def determine_attribution(
             "login_account": None,
             "session": None,
             "candidates": [],
+            "process_evidence": [],
             "evidence_ids": sorted({
                 record.evidence_id
                 for record in records
@@ -74,8 +89,8 @@ def determine_attribution(
         )
     ]
 
-    # Handle observed identity when successful modification
-    # has not been independently established.
+    # Report observed identity and process evidence without
+    # claiming that a successful modification was established.
     if not trusted_operations:
         candidates = []
         grouped = {}
@@ -98,9 +113,13 @@ def determine_attribution(
                 for record, _ in principal_records
             })
 
+            candidate_records = [
+                record for record, _ in principal_records
+            ]
+
             independently_trusted = all(
                 is_trusted_evidence(record)
-                for record, _ in principal_records
+                for record in candidate_records
             )
 
             candidate_limitations = []
@@ -114,12 +133,10 @@ def determine_attribution(
                     "Identity evidence has not passed independent trust validation."
                 )
 
-            # Find the matching login/session information
-            # already correlated by WindowsSecurityAdapter.
             correlated_record = next(
                 (
                     record
-                    for record, _ in principal_records
+                    for record in candidate_records
                     if (
                         record.login_principal_id is not None
                         and record.login_username is not None
@@ -160,16 +177,33 @@ def determine_attribution(
                 "Windows write-access evidence does not independently identify the cause of the filesystem change."
             )
 
+            process_evidence = get_process_evidence(
+                candidate_records
+            )
+
+            if not process_evidence:
+                candidate_limitations.append(
+                    "Process information was not available in the operation evidence."
+                )
+
             candidates.append({
                 "actor": {
                     **identity,
                     "evidence_ids": evidence_ids,
                 },
+                "process_evidence": process_evidence,
                 "login_account": login_account,
                 "session": session,
                 "evidence_ids": evidence_ids,
                 "limitations": candidate_limitations,
             })
+
+        # Aggregate candidate process evidence at the top level.
+        top_level_process_evidence = [
+            item
+            for candidate in candidates
+            for item in candidate.get("process_evidence", [])
+        ]
 
         return {
             "attribution_status": "UNKNOWN",
@@ -177,9 +211,11 @@ def determine_attribution(
             "login_account": None,
             "session": None,
             "candidates": candidates,
+            "process_evidence": top_level_process_evidence,
             "evidence_ids": sorted({
                 record.evidence_id
                 for record in operation_records
+                if record.evidence_id
             }),
             "limitations": [
                 "No independently trusted successful file-operation evidence identifying the responsible actor was found.",
@@ -204,9 +240,13 @@ def determine_attribution(
             "login_account": None,
             "session": None,
             "candidates": [],
+            "process_evidence": get_process_evidence(
+                trusted_operations
+            ),
             "evidence_ids": sorted({
                 record.evidence_id
                 for record in trusted_operations
+                if record.evidence_id
             }),
             "limitations": [
                 "Actor identity is missing or multiple possible actors exist."
@@ -225,9 +265,13 @@ def determine_attribution(
             "login_account": None,
             "session": None,
             "candidates": [],
+            "process_evidence": get_process_evidence(
+                principal_records
+            ),
             "evidence_ids": [
                 record.evidence_id
                 for record in principal_records
+                if record.evidence_id
             ],
             "limitations": [
                 "Actor identity could not be constructed."
@@ -295,12 +339,14 @@ def determine_attribution(
     evidence_ids = {
         record.evidence_id
         for record in principal_records
+        if record.evidence_id
     }
 
     if login_account is not None:
         evidence_ids.update(
             record.evidence_id
             for record in correlated_auth
+            if record.evidence_id
         )
 
     return {
@@ -309,6 +355,9 @@ def determine_attribution(
         "login_account": login_account,
         "session": session,
         "candidates": [],
+        "process_evidence": get_process_evidence(
+            principal_records
+        ),
         "evidence_ids": sorted(evidence_ids),
         "limitations": sorted(set(limitations)),
     }

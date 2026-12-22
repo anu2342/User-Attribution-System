@@ -119,6 +119,8 @@ class WindowsSecurityAdapter:
                 channel=file_event.get("channel"),
                 computer_name=file_event.get("computer"),
                 event_version=file_event.get("event_version"),
+                process_id=file_event.get("process_id"),
+                process_name=file_event.get("process_name"),
 
                 file_path=file_event.get("object_name"),
                 object_identity=None,

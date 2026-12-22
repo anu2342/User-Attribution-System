@@ -10,21 +10,17 @@ from app.models.response import (
 
 
 def convert_identity(identity):
-
     if identity is None:
         return None
 
     data = dict(identity)
-
     raw_type = data.get("account_type", "UNKNOWN")
-
     data["account_type"] = AccountType(raw_type)
 
     return data
 
 
 def convert_candidate(candidate):
-
     data = dict(candidate)
 
     data["actor"] = convert_identity(data["actor"])
@@ -85,9 +81,16 @@ def map_investigation_result(
         "session": investigation_result.get("session"),
         "candidates": [
             convert_candidate(candidate)
-            for candidate in investigation_result.get("candidates", [])
+            for candidate in investigation_result.get(
+                "candidates", []
+            )
         ],
-        "evidence_ids": investigation_result.get("evidence_ids", []),
+        "process_evidence": investigation_result.get(
+            "process_evidence", []
+        ),
+        "evidence_ids": investigation_result.get(
+            "evidence_ids", []
+        ),
         "limitations": limitations,
     }
 

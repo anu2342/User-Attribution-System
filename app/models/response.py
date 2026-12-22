@@ -3,7 +3,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictResponseModel(BaseModel):
@@ -45,8 +50,15 @@ class SessionRecord(StrictResponseModel):
     evidence_ids: list[str]
 
 
+class ProcessEvidenceRecord(StrictResponseModel):
+    process_id: Optional[str]
+    process_name: Optional[str]
+    evidence_id: str
+
+
 class AttributionCandidate(StrictResponseModel):
     actor: IdentityRecord
+    process_evidence: list[ProcessEvidenceRecord] = []
     login_account: Optional[IdentityRecord]
     session: Optional[SessionRecord]
     evidence_ids: list[str]
@@ -66,6 +78,7 @@ class UserAttributionResult(StrictResponseModel):
     login_account: Optional[IdentityRecord]
     session: Optional[SessionRecord]
     candidates: list[AttributionCandidate]
+    process_evidence: list[ProcessEvidenceRecord] = []
     evidence_ids: list[str]
     limitations: list[str]
 
@@ -87,7 +100,7 @@ class UserAttributionResult(StrictResponseModel):
 
         if self.attribution_status in (
             AttributionStatus.UNKNOWN,
-            AttributionStatus.AMBIGUOUS
+            AttributionStatus.AMBIGUOUS,
         ):
             if self.actor is not None:
                 raise ValueError(
@@ -96,7 +109,7 @@ class UserAttributionResult(StrictResponseModel):
 
         if self.status not in (
             ProcessingStatus.COMPLETED,
-            ProcessingStatus.PARTIAL
+            ProcessingStatus.PARTIAL,
         ):
             raise ValueError(
                 "A final attribution result must have COMPLETED or PARTIAL status"
@@ -123,14 +136,14 @@ class AttributionJobResponse(StrictResponseModel):
 
         if self.status in (
             ProcessingStatus.QUEUED,
-            ProcessingStatus.RUNNING
+            ProcessingStatus.RUNNING,
         ):
             if self.result is not None:
                 raise ValueError("Active jobs must not contain a result")
 
         if self.status in (
             ProcessingStatus.COMPLETED,
-            ProcessingStatus.PARTIAL
+            ProcessingStatus.PARTIAL,
         ):
             if self.result is None:
                 raise ValueError("Completed jobs must contain a result")

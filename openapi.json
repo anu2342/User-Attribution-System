@@ -1,0 +1,822 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "User Attribution Service",
+    "description": "Evidence-based file operation user attribution API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/user-attributions": {
+      "post": {
+        "tags": [
+          "User Attribution"
+        ],
+        "summary": "Create User Attribution",
+        "operationId": "create_user_attribution_v1_user_attributions_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserAttributionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/v1/user-attributions/{attribution_id}": {
+      "get": {
+        "tags": [
+          "User Attribution"
+        ],
+        "summary": "Read User Attribution",
+        "operationId": "read_user_attribution_v1_user_attributions__attribution_id__get",
+        "parameters": [
+          {
+            "name": "attribution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attribution Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionJobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Home",
+        "operationId": "home__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/health/live": {
+      "get": {
+        "summary": "Health Live",
+        "operationId": "health_live_health_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "summary": "Health Ready",
+        "operationId": "health_ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountType": {
+        "type": "string",
+        "enum": [
+          "HUMAN_ACCOUNT",
+          "SERVICE",
+          "SYSTEM",
+          "UNKNOWN"
+        ],
+        "title": "AccountType"
+      },
+      "AttributionCandidate": {
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/IdentityRecord"
+          },
+          "process_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessEvidenceRecord"
+            },
+            "type": "array",
+            "title": "Process Evidence",
+            "default": []
+          },
+          "login_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "actor",
+          "login_account",
+          "session",
+          "evidence_ids",
+          "limitations"
+        ],
+        "title": "AttributionCandidate"
+      },
+      "AttributionJobResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version"
+          },
+          "attribution_id": {
+            "type": "string",
+            "title": "Attribution Id"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessingStatus"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserAttributionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "attribution_id",
+          "event_id",
+          "status",
+          "result"
+        ],
+        "title": "AttributionJobResponse"
+      },
+      "AttributionStatus": {
+        "type": "string",
+        "enum": [
+          "VERIFIED",
+          "AMBIGUOUS",
+          "UNKNOWN"
+        ],
+        "title": "AttributionStatus"
+      },
+      "ChangeWindow": {
+        "properties": {
+          "start_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start At"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start_at",
+          "end_at"
+        ],
+        "title": "ChangeWindow"
+      },
+      "EventType": {
+        "type": "string",
+        "enum": [
+          "CREATED",
+          "MODIFIED",
+          "DELETED",
+          "RENAMED",
+          "METADATA_CHANGED"
+        ],
+        "title": "EventType"
+      },
+      "EvidenceKind": {
+        "type": "string",
+        "enum": [
+          "OS_AUDIT",
+          "PROCESS_LOG",
+          "AUTH_LOG"
+        ],
+        "title": "EvidenceKind"
+      },
+      "EvidenceReference": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Evidence Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceKind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "kind"
+        ],
+        "title": "EvidenceReference"
+      },
+      "FileIdentity": {
+        "properties": {
+          "volume_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Id"
+          },
+          "object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FileIdentity"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "IdentityRecord": {
+        "properties": {
+          "principal_id": {
+            "type": "string",
+            "title": "Principal Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "account_type": {
+            "$ref": "#/components/schemas/AccountType"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "principal_id",
+          "username",
+          "domain",
+          "account_type",
+          "evidence_ids"
+        ],
+        "title": "IdentityRecord"
+      },
+      "OperatingSystem": {
+        "type": "string",
+        "enum": [
+          "LINUX",
+          "WINDOWS"
+        ],
+        "title": "OperatingSystem"
+      },
+      "ProcessEvidenceRecord": {
+        "properties": {
+          "process_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Id"
+          },
+          "process_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Name"
+          },
+          "evidence_id": {
+            "type": "string",
+            "title": "Evidence Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "process_id",
+          "process_name",
+          "evidence_id"
+        ],
+        "title": "ProcessEvidenceRecord"
+      },
+      "ProcessingStatus": {
+        "type": "string",
+        "enum": [
+          "QUEUED",
+          "RUNNING",
+          "COMPLETED",
+          "PARTIAL",
+          "FAILED"
+        ],
+        "title": "ProcessingStatus"
+      },
+      "SessionRecord": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "session_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Type"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "session_type",
+          "evidence_ids"
+        ],
+        "title": "SessionRecord"
+      },
+      "UserAttributionRequest": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version"
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Event Id"
+          },
+          "host_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Host Id"
+          },
+          "os": {
+            "$ref": "#/components/schemas/OperatingSystem"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detected At"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/EventType"
+          },
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "File Path"
+          },
+          "previous_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Path"
+          },
+          "file_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_refs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceReference"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "process_attribution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Attribution Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "event_id",
+          "host_id",
+          "os",
+          "detected_at",
+          "event_type",
+          "file_path",
+          "previous_path",
+          "file_identity",
+          "change_window",
+          "evidence_refs",
+          "process_attribution_id"
+        ],
+        "title": "UserAttributionRequest"
+      },
+      "UserAttributionResult": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version"
+          },
+          "attribution_id": {
+            "type": "string",
+            "title": "Attribution Id"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "host_id": {
+            "type": "string",
+            "title": "Host Id"
+          },
+          "file_path": {
+            "type": "string",
+            "title": "File Path"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Completed At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessingStatus"
+          },
+          "attribution_status": {
+            "$ref": "#/components/schemas/AttributionStatus"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "login_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionCandidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "process_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessEvidenceRecord"
+            },
+            "type": "array",
+            "title": "Process Evidence",
+            "default": []
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "attribution_id",
+          "event_id",
+          "host_id",
+          "file_path",
+          "completed_at",
+          "status",
+          "attribution_status",
+          "actor",
+          "login_account",
+          "session",
+          "candidates",
+          "evidence_ids",
+          "limitations"
+        ],
+        "title": "UserAttributionResult"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    }
+  }
+}

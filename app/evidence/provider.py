@@ -38,6 +38,9 @@ class NormalizedEvidenceRecord:
     computer_name: Optional[str] = None
     event_version: Optional[str] = None
 
+    # Process information captured from Windows Security Event 4663
+    process_id: Optional[str] = None
+    process_name: Optional[str] = None
     file_path: Optional[str] = None
     object_identity: Optional[ObjectIdentity] = None
     event_type: Optional[str] = None
