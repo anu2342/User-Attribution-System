@@ -1,4 +1,4 @@
-﻿# User Attribution System (UAS)
+# User Attribution System (UAS)
 
 **A Python-based cybersecurity investigation system for correlating operating-system file activity with user identities and login sessions.**
 
@@ -220,7 +220,7 @@ Run the complete test suite:
 ### Latest Verified Test Result
 
 ```text
-81 passed in 0.85s
+90 passed in 0.81s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
@@ -257,7 +257,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
-- 81 automated tests passing in the latest local run.
+- 90 automated tests passing in the latest local run.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository
@@ -269,4 +269,3 @@ GitHub: https://github.com/anu2342/User-Attribution-System
 **Cybersecurity Engineering Project**
 
 User Attribution System (UAS)
-
