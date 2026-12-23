@@ -1,4 +1,3 @@
-
 from app.adapters.linux import LinuxAuditAdapter
 from app.adapters.linux_collector import LinuxAuditCollector
 from app.evidence.provider import EvidenceNotFoundError
@@ -16,7 +15,6 @@ class LinuxEvidenceProvider:
     ):
         self.host_id = host_id
         self.security_service = security_service
-
         self.collector = LinuxAuditCollector()
 
         self.adapter = LinuxAuditAdapter(
@@ -34,13 +32,12 @@ class LinuxEvidenceProvider:
             raw_events = self.collector.collect(
                 max_events=self.max_events
             )
-
             records = self.adapter.normalize(raw_events)
 
-            if self.security_service is not None:
-                for record in records:
-                    if record.digest:
-                        self.security_service.sign_evidence(record)
+            # Collection by the UAS service alone does not establish
+            # independent collector trust or evidence authenticity.
+            for record in records:
+                record.integrity_verified = False
 
             self._records = records
 
@@ -60,8 +57,8 @@ class LinuxEvidenceProvider:
         self,
         host_id,
         time_window,
-        object_identity,
-        path,
+        object_identity=None,
+        path=None,
     ):
         if host_id != self.host_id:
             return []
