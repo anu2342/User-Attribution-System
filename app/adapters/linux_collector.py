@@ -1,9 +1,9 @@
-
+import re
 import subprocess
 
 
 class LinuxAuditCollector:
-    """Collect Linux audit records using ausearch."""
+    """Collect complete Linux audit event groups using ausearch."""
 
     def collect(self, max_events: int = 100):
         if not 1 <= max_events <= 1000:
@@ -15,7 +15,7 @@ class LinuxAuditCollector:
                     "ausearch",
                     "--raw",
                     "-m",
-                    "SYSCALL,PATH",
+                    "SYSCALL,PATH,CWD,PROCTITLE",
                     "--start",
                     "today",
                 ],
@@ -40,10 +40,29 @@ class LinuxAuditCollector:
                 f"ausearch failed: {result.stderr.strip()}"
             )
 
-        lines = [
-            line.strip()
-            for line in result.stdout.splitlines()
-            if "type=" in line
-        ]
+        events = {}
+        event_order = []
 
-        return lines[-max_events:]
+        for line in result.stdout.splitlines():
+            if "type=" not in line:
+                continue
+
+            match = re.search(r"msg=audit\(([^)]+)\)", line)
+            if not match:
+                continue
+
+            event_id = match.group(1)
+
+            if event_id not in events:
+                events[event_id] = []
+                event_order.append(event_id)
+
+            events[event_id].append(line.strip())
+
+        selected_events = event_order[-max_events:]
+
+        return [
+            line
+            for event_id in selected_events
+            for line in events[event_id]
+        ]
