@@ -1,5 +1,8 @@
+import os
 import re
 import subprocess
+
+from dotenv import load_dotenv
 
 
 class LinuxAuditCollector:
@@ -9,31 +12,45 @@ class LinuxAuditCollector:
         if not 1 <= max_events <= 1000:
             raise ValueError("max_events must be between 1 and 1000")
 
+        load_dotenv()
+
+        configured_keys = [
+            key.strip()
+            for key in os.getenv("UAS_LINUX_AUDIT_KEYS", "").split(",")
+            if key.strip()
+        ]
+
+        watch_keys = [
+            key for key in configured_keys
+            if key != "uas_write_syscalls"
+        ]
+
+        if not watch_keys:
+            raise RuntimeError(
+                "No file-watch audit key configured in UAS_LINUX_AUDIT_KEYS"
+            )
+
         try:
             result = subprocess.run(
                 [
                     "ausearch",
                     "--raw",
-                    "-m",
-                    "SYSCALL,PATH,CWD,PROCTITLE",
+                    "-k",
+                    watch_keys[0],
                     "--start",
-                    "today",
+                    "recent",
                 ],
                 capture_output=True,
                 text=True,
                 timeout=30,
                 check=False,
             )
-
         except FileNotFoundError as exc:
             raise RuntimeError(
                 "ausearch is not installed or not available in PATH"
             ) from exc
-
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(
-                "Linux audit collection timed out"
-            ) from exc
+            raise RuntimeError("Linux audit collection timed out") from exc
 
         if result.returncode not in (0, 1):
             raise RuntimeError(
@@ -59,7 +76,14 @@ class LinuxAuditCollector:
 
             events[event_id].append(line.strip())
 
-        selected_events = event_order[-max_events:]
+        selected_events = [
+            event_id
+            for event_id in event_order
+            if any(
+                "type=PATH" in line
+                for line in events[event_id]
+            )
+        ][-max_events:]
 
         return [
             line
