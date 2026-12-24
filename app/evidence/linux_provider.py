@@ -88,3 +88,4 @@ class LinuxEvidenceProvider:
                     continue
 
             results.append(record)
+        return results

@@ -28,7 +28,10 @@ from app.evidence.linux_provider import (
 from app.services.investigation import investigate_event
 from app.services.result_mapper import map_investigation_result
 from app.security.logging_config import logger
-from app.security.evidence_security import EvidenceSecurityService
+from app.security.evidence_security import (
+    EvidenceSecurityService,
+    LinuxEvidenceSecurityService,
+)
 
 
 def create_evidence_provider(request, security_service=None):
@@ -89,7 +92,10 @@ async def process_attribution_job(attribution_id, request_data):
             strict=False,
         )
 
-        security_service = EvidenceSecurityService()
+        if request.os == OperatingSystem.LINUX:
+            security_service = LinuxEvidenceSecurityService()
+        else:
+            security_service = EvidenceSecurityService()
 
         evidence_provider = create_evidence_provider(
             request,
