@@ -220,7 +220,7 @@ Run the complete test suite:
 ### Latest Verified Test Result
 
 ```text
-92 passed in 0.73s
+101 passed in 0.96s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
@@ -232,10 +232,10 @@ The saved test output is available in `TEST_RESULTS.txt`.
 ## 10. Current Limitations
 
 - A valid digital signature alone does not prove that the original operating-system event is authentic.
-- Independent collector enrollment and persistent collector trust management require further development and validation.
+- Independent Linux collector approval requires an independently verified public-key fingerprint before the collector can be treated as trusted.
 - Production-grade signing-key management requires additional controls.
 - A file write-access event does not independently prove that file contents changed.
-- Linux evidence collection requires additional validation on a real Linux audit environment.
+- Linux evidence collection has been live-tested on Ubuntu 24.04.5; compatibility across other Linux distributions and environments remains to be validated.
 - Attribution may return `PARTIAL` or `UNKNOWN` when evidence is insufficient or untrusted.
 - Production deployment requires additional security hardening, monitoring, and operational testing.
 
