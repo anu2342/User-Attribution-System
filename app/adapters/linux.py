@@ -1,4 +1,3 @@
-
 import hashlib
 import re
 import sys
@@ -7,31 +6,23 @@ from typing import Callable, Optional
 
 from app.evidence.provider import (
     NormalizedEvidenceRecord,
-    ObjectIdentity
+    ObjectIdentity,
 )
 
 
 def parse_audit_fields(line: str) -> dict:
     """Extract key=value fields from a Linux audit log line."""
-
-    fields = {}
     pattern = r'(\w+)=(".*?"|\S+)'
-
-    for key, value in re.findall(pattern, line):
-        fields[key] = value.strip('"')
-
-    return fields
+    return {
+        key: value.strip('"')
+        for key, value in re.findall(pattern, line)
+    }
 
 
 def parse_audit_timestamp(value: str) -> datetime:
     """Convert Linux audit timestamp into UTC datetime."""
-
     seconds = float(value.split(":")[0])
-
-    return datetime.fromtimestamp(
-        seconds,
-        tz=timezone.utc
-    )
+    return datetime.fromtimestamp(seconds, tz=timezone.utc)
 
 
 class LinuxAuditAdapter:
@@ -51,8 +42,6 @@ class LinuxAuditAdapter:
         self.uid_resolver = uid_resolver
 
     def _resolve_username(self, uid: Optional[str]) -> Optional[str]:
-        """Resolve a numeric Linux UID to a username."""
-
         if uid is None or uid == "4294967295":
             return None
 
@@ -67,145 +56,249 @@ class LinuxAuditAdapter:
 
         try:
             import pwd
-
             return pwd.getpwuid(int(uid)).pw_name
-
         except (ImportError, KeyError, ValueError, OSError):
             return None
 
+    @staticmethod
+    def _number(value: Optional[str]) -> Optional[int]:
+        if value is None:
+            return None
+        try:
+            return int(value, 0)
+        except ValueError:
+            try:
+                return int(value)
+            except ValueError:
+                return None
+
+    @staticmethod
+    def _is_writable_open(syscall: dict) -> bool:
+        number = syscall.get("syscall")
+
+        flags_value = (
+            syscall.get("a2") if number == "257"
+            else syscall.get("a1")
+        )
+
+        if not flags_value:
+            return False
+
+        if "O_WRONLY" in flags_value or "O_RDWR" in flags_value:
+            return True
+
+        flags = LinuxAuditAdapter._number(flags_value)
+        return flags is not None and (flags & 3) in (1, 2)
+
+    def _make_record(
+        self,
+        event_id: str,
+        raw_lines: list[str],
+        syscall: dict,
+        path_record: Optional[dict],
+        operation: Optional[str],
+        file_path: Optional[str] = None,
+        device: Optional[str] = None,
+        inode: Optional[str] = None,
+    ) -> NormalizedEvidenceRecord:
+
+        raw_event_data = "\n".join(raw_lines)
+        digest = hashlib.sha256(
+            raw_event_data.encode("utf-8")
+        ).hexdigest()
+
+        if path_record:
+            file_path = file_path or path_record.get("name")
+            device = device or path_record.get("dev")
+            inode = inode or path_record.get("inode")
+
+        identity = (
+            ObjectIdentity(volume_id=device, object_id=inode)
+            if device or inode else None
+        )
+
+        effective_uid = syscall.get("euid")
+        audit_uid = syscall.get("auid")
+
+        valid_audit_uid = (
+            None if audit_uid in (None, "4294967295")
+            else audit_uid
+        )
+
+        gaps = [
+            "Linux audit event authenticity and integrity have not been independently validated"
+        ]
+
+        if operation == "MODIFIED":
+            gaps.append(
+                "Write attribution uses observed PID and file-descriptor correlation; "
+                "descriptor inheritance, duplication, reuse, or missing events may "
+                "cause incomplete correlation"
+            )
+
+        return NormalizedEvidenceRecord(
+            evidence_id=f"LINUX-{event_id}",
+            source="LINUX_AUDIT",
+            native_record_id=event_id,
+            timestamp=parse_audit_timestamp(event_id),
+            host_id=self.host_id,
+            boot_id=self.boot_id,
+            digest=digest,
+            provenance="Parsed Linux Audit log",
+            collector_id=self.collector_id,
+            collection_key_id=self.collection_key_id,
+            raw_event_data=raw_event_data,
+            process_id=syscall.get("pid"),
+            process_name=syscall.get("comm"),
+            file_path=file_path,
+            object_identity=identity,
+            event_type=operation,
+            operation_successful=True,
+            principal_id=effective_uid,
+            username=self._resolve_username(effective_uid),
+            domain=None,
+            account_type="UNKNOWN",
+            login_principal_id=valid_audit_uid,
+            login_username=self._resolve_username(valid_audit_uid),
+            session_id=(
+                None if syscall.get("ses") in (None, "4294967295")
+                else syscall.get("ses")
+            ),
+            session_type="LINUX_AUDIT",
+            coverage_gaps=gaps,
+        )
+
     def normalize(
         self,
-        lines: list[str]
+        lines: list[str],
     ) -> list[NormalizedEvidenceRecord]:
 
         events = {}
-        raw_event_lines = {}
 
         for line in lines:
-
             if "type=" not in line:
                 continue
 
             fields = parse_audit_fields(line)
+            match = re.search(r"msg=audit\(([^)]+)\)", line)
 
-            event_match = re.search(
-                r'msg=audit\(([^)]+)\)',
-                line
-            )
-
-            if not event_match:
+            if not match:
                 continue
 
-            event_id = event_match.group(1)
+            event_id = match.group(1)
 
-            events.setdefault(event_id, []).append(fields)
-            raw_event_lines.setdefault(event_id, []).append(line)
+            event = events.setdefault(
+                event_id,
+                {"records": [], "raw_lines": []},
+            )
+            event["records"].append(fields)
+            event["raw_lines"].append(line)
+
+        ordered_events = sorted(
+            events.items(),
+            key=lambda item: (
+                float(item[0].split(":")[0]),
+                int(item[0].rsplit(":", 1)[1]),
+            ),
+        )
 
         results = []
+        open_files = {}
 
-        for event_id, records in events.items():
+        for event_id, event_data in ordered_events:
+            records = event_data["records"]
+            raw_lines = event_data["raw_lines"]
 
-            syscall = None
-            path_record = None
-
-            for item in records:
-
-                if item.get("type") == "SYSCALL":
-                    syscall = item
-
-                elif item.get("type") == "PATH":
-                    path_record = item
-
-            if not syscall or not path_record:
-                continue
-
-            if syscall.get("success") != "yes":
-                continue
-
-            timestamp = parse_audit_timestamp(event_id)
-
-            raw_event_data = "\n".join(
-                raw_event_lines[event_id]
+            syscall = next(
+                (r for r in records if r.get("type") == "SYSCALL"),
+                None,
             )
 
-            digest = hashlib.sha256(
-                raw_event_data.encode("utf-8")
-            ).hexdigest()
+            if not syscall or syscall.get("success") != "yes":
+                continue
 
-            operation = None
-            nametype = path_record.get("nametype")
+            number = syscall.get("syscall")
+            pid = syscall.get("pid")
 
-            if nametype == "CREATE":
-                operation = "CREATED"
+            path_record = next(
+                (r for r in records if r.get("type") == "PATH"),
+                None,
+            )
 
-            elif nametype == "DELETE":
-                operation = "DELETED"
+            # Preserve existing creation and deletion detection.
+            if path_record:
+                nametype = path_record.get("nametype")
 
-            elif nametype == "NORMAL":
-                syscall_number = syscall.get("syscall")
+                if nametype in ("CREATE", "DELETE"):
+                    operation = (
+                        "CREATED" if nametype == "CREATE"
+                        else "DELETED"
+                    )
+                    results.append(
+                        self._make_record(
+                            event_id,
+                            raw_lines,
+                            syscall,
+                            path_record,
+                            operation,
+                        )
+                    )
 
-                # open/openat alone does not prove modification.
-                if syscall_number in ("257", "2"):
-                    operation = None
+            if not pid:
+                continue
 
-            identity = (
-                ObjectIdentity(
-                    volume_id=path_record.get("dev"),
-                    object_id=path_record.get("inode")
+            # x86_64 open and openat.
+            if number in ("2", "257"):
+                if not path_record or not self._is_writable_open(syscall):
+                    continue
+
+                fd = self._number(syscall.get("exit"))
+
+                if fd is None or fd < 0:
+                    continue
+
+                open_files[(pid, fd)] = {
+                    "file_path": path_record.get("name"),
+                    "device": path_record.get("dev"),
+                    "inode": path_record.get("inode"),
+                    "raw_lines": raw_lines.copy(),
+                }
+
+            # x86_64 write, pwrite64, and writev.
+            elif number in ("1", "18", "20"):
+                fd = self._number(syscall.get("a0"))
+                bytes_written = self._number(syscall.get("exit"))
+
+                if fd is None or bytes_written is None or bytes_written <= 0:
+                    continue
+
+                opened_file = open_files.get((pid, fd))
+
+                if not opened_file or not opened_file["file_path"]:
+                    continue
+
+                combined_raw_lines = (
+                    opened_file["raw_lines"] + raw_lines
                 )
-                if path_record.get("dev") or path_record.get("inode")
-                else None
-            )
 
-            effective_uid = syscall.get("euid")
-            audit_uid = syscall.get("auid")
+                results.append(
+                    self._make_record(
+                        event_id,
+                        combined_raw_lines,
+                        syscall,
+                        None,
+                        "MODIFIED",
+                        file_path=opened_file["file_path"],
+                        device=opened_file["device"],
+                        inode=opened_file["inode"],
+                    )
+                )
 
-            valid_audit_uid = (
-                None if audit_uid in (None, "4294967295")
-                else audit_uid
-            )
+            # x86_64 close: stop tracking this descriptor.
+            elif number == "3":
+                fd = self._number(syscall.get("a0"))
 
-            record = NormalizedEvidenceRecord(
-                evidence_id=f"LINUX-{event_id}",
-                source="LINUX_AUDIT",
-                native_record_id=event_id,
-                timestamp=timestamp,
-                host_id=self.host_id,
-                boot_id=self.boot_id,
-                digest=digest,
-                provenance="Parsed Linux Audit log",
-
-                collector_id=self.collector_id,
-                collection_key_id=self.collection_key_id,
-
-                raw_event_data=raw_event_data,
-
-                file_path=path_record.get("name"),
-                object_identity=identity,
-                event_type=operation,
-                operation_successful=True,
-
-                principal_id=effective_uid,
-                username=self._resolve_username(effective_uid),
-                domain=None,
-                account_type="UNKNOWN",
-
-                login_principal_id=valid_audit_uid,
-                login_username=self._resolve_username(valid_audit_uid),
-
-                session_id=(
-                    None if syscall.get("ses") in (None, "4294967295")
-                    else syscall.get("ses")
-                ),
-
-                session_type="LINUX_AUDIT",
-                coverage_gaps=[]
-            )
-
-            record.coverage_gaps.append(
-                "Linux audit event authenticity and integrity have not been independently validated"
-            )
-
-            results.append(record)
+                if fd is not None:
+                    open_files.pop((pid, fd), None)
 
         return results

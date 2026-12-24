@@ -111,3 +111,37 @@ def test_linux_unknown_uid_returns_none():
     assert len(results) == 1
     assert results[0].username is None
     assert results[0].login_username is None
+
+
+def test_normalize_linux_file_modification():
+
+    log_path = Path("tests/fixtures/linux_audit_write_sample.log")
+
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+
+    adapter = LinuxAuditAdapter(
+        host_id="HOST-001",
+        boot_id="BOOT-001"
+    )
+
+    results = adapter.normalize(lines)
+
+    modified = [
+        record for record in results
+        if record.event_type == "MODIFIED"
+    ]
+
+    assert len(modified) == 1
+
+    record = modified[0]
+
+    assert record.file_path == "/tmp/test.txt"
+    assert record.object_identity.object_id == "300"
+    assert record.object_identity.volume_id == "08:01"
+    assert record.process_id == "5000"
+    assert record.process_name == "python"
+    assert record.operation_successful is True
+    assert record.username == "abhi"
+    assert len(record.raw_event_data.splitlines()) == 3
+    assert "syscall=257" in record.raw_event_data
+    assert "syscall=1" in record.raw_event_data
