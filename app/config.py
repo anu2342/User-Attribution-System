@@ -59,6 +59,31 @@ class Settings:
             )
         )
 
+        # Separate Linux collector identity and signing keys.
+        self.linux_collector_id = os.getenv(
+            "UAS_LINUX_COLLECTOR_ID",
+            "UAS-LINUX-COLLECTOR-001",
+        )
+
+        self.linux_collection_key_id = os.getenv(
+            "UAS_LINUX_COLLECTION_KEY_ID",
+            "UAS-LINUX-KEY-001",
+        )
+
+        self.linux_collector_private_key_path = Path(
+            os.getenv(
+                "UAS_LINUX_COLLECTOR_PRIVATE_KEY",
+                str(key_directory / "linux_collector_private.pem"),
+            )
+        )
+
+        self.linux_collector_public_key_path = Path(
+            os.getenv(
+                "UAS_LINUX_COLLECTOR_PUBLIC_KEY",
+                str(key_directory / "linux_collector_public.pem"),
+            )
+        )
+
         # Separate Windows collector keys.
         self.collector_private_key_path = Path(
             os.getenv(

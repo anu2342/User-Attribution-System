@@ -163,3 +163,36 @@ def test_reject_manifest_signed_for_different_collector():
 
     assert result.trusted is False
     assert "Signed manifest collector identity mismatch" in result.reasons
+def test_reject_unapproved_linux_collector():
+    registry = CollectorTrustRegistry()
+
+    private_key, _ = EvidenceSigningService.generate_key_pair()
+
+    manifest = EvidenceSigningService.create_manifest(
+        evidence_id="LINUX-100",
+        source="LINUX_AUDIT",
+        native_record_id="100",
+        host_id="TEST-LINUX-HOST",
+        timestamp="2026-12-24T10:00:00+00:00",
+        digest="b" * 64,
+        provenance="Parsed Linux Audit log",
+        collector_id="UAS-LINUX-COLLECTOR-001",
+    )
+
+    signed = EvidenceSigningService.sign_manifest(
+        manifest,
+        private_key,
+    )
+
+    result = registry.verify_collector(
+        collector_id="UAS-LINUX-COLLECTOR-001",
+        host_id="TEST-LINUX-HOST",
+        signed_manifest=signed,
+    )
+
+    assert result.trusted is False
+    assert "Collector is not registered" in result.reasons
+    assert (
+        registry.get_registration("UAS-LINUX-COLLECTOR-001")
+        is None
+    )

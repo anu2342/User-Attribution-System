@@ -6,12 +6,12 @@ import json
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from cryptography.exceptions import InvalidSignature # type: ignore
-from cryptography.hazmat.primitives.asymmetric.ed25519 import ( # type: ignore
+from cryptography.exceptions import InvalidSignature  # type: ignore
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from cryptography.hazmat.primitives.serialization import ( # type: ignore
+from cryptography.hazmat.primitives.serialization import (  # type: ignore
     Encoding,
     PrivateFormat,
     PublicFormat,
@@ -186,6 +186,42 @@ class EvidenceSigningService:
             ValueError,
             TypeError,
         ):
+            return False
+
+    @staticmethod
+    def keys_match(
+        private_key_pem: str,
+        public_key_pem: str,
+    ) -> bool:
+        try:
+            private_key = load_pem_private_key(
+                private_key_pem.encode("utf-8"),
+                password=None,
+            )
+
+            public_key = load_pem_public_key(
+                public_key_pem.encode("utf-8")
+            )
+
+            if not isinstance(private_key, Ed25519PrivateKey):
+                return False
+
+            if not isinstance(public_key, Ed25519PublicKey):
+                return False
+
+            derived_public_bytes = private_key.public_key().public_bytes(
+                encoding=Encoding.DER,
+                format=PublicFormat.SubjectPublicKeyInfo,
+            )
+
+            configured_public_bytes = public_key.public_bytes(
+                encoding=Encoding.DER,
+                format=PublicFormat.SubjectPublicKeyInfo,
+            )
+
+            return derived_public_bytes == configured_public_bytes
+
+        except (ValueError, TypeError):
             return False
 
     @staticmethod

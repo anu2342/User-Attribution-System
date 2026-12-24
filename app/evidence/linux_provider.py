@@ -20,8 +20,8 @@ class LinuxEvidenceProvider:
         self.adapter = LinuxAuditAdapter(
             host_id=host_id,
             boot_id=boot_id,
-            collector_id=settings.collector_id,
-            collection_key_id=settings.collection_key_id,
+            collector_id=settings.linux_collector_id,
+            collection_key_id=settings.linux_collection_key_id,
         )
 
         self.max_events = max_events
@@ -32,12 +32,22 @@ class LinuxEvidenceProvider:
             raw_events = self.collector.collect(
                 max_events=self.max_events
             )
+
             records = self.adapter.normalize(raw_events)
 
-            # Collection by the UAS service alone does not establish
-            # independent collector trust or evidence authenticity.
             for record in records:
+                # A signature does not independently establish
+                # original OS event authenticity.
                 record.integrity_verified = False
+
+                if self.security_service is not None:
+                    signed = self.security_service.sign_collector_manifest(
+                        record
+                    )
+
+                    record.collector_manifest = signed.manifest
+                    record.collector_signature = signed.signature
+                    record.collector_algorithm = signed.algorithm
 
             self._records = records
 
@@ -78,5 +88,3 @@ class LinuxEvidenceProvider:
                     continue
 
             results.append(record)
-
-        return results
