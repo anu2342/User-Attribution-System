@@ -150,3 +150,62 @@ The service correctly preserved the distinction between observed identity, crypt
 ### 10. Repository
 
 https://github.com/anu2342/User-Attribution-System
+## Linux Live Evidence Verification
+
+### Test environment
+- Operating system: Ubuntu 24.04.5 LTS
+- Audit service: auditd
+- Collector: LinuxAuditCollector
+- Adapter: LinuxAuditAdapter
+- Signing algorithm: Ed25519
+- Collector ID: UAS-LINUX-COLLECTOR-001
+- Key ID: UAS-LINUX-KEY-001
+
+### Live test
+A temporary audit watch was configured for:
+
+`/tmp/uas_live_test`
+
+Two real file-operation events were generated and collected through the Linux audit collector.
+
+### Evidence results
+
+| Verification | Result |
+|---|---|
+| Live audit event collection | PASS |
+| File creation detection | PASS |
+| User identification | PASS |
+| Login account identification | PASS |
+| Session identification | PASS |
+| SHA-256 digest generation | PASS |
+| Manifest creation | PASS |
+| Ed25519 signing | PASS |
+| Signature verification | PASS |
+| Manifest persistence | PASS |
+
+### Evidence validation
+
+Both live records passed digest verification and signed-manifest consistency checks.
+
+However, independent collector trust was not established because the Linux collector was not independently registered and approved.
+
+Validation result:
+
+- `digest_verified`: True
+- `manifest_verified`: True
+- `collector_registered`: False
+- `signature_verified`: False (registry trust verification)
+- `independent_source_trusted`: False
+- `valid`: False
+
+This is an intentional security limitation. A valid cryptographic signature proves that the corresponding private key signed the manifest; it does not independently establish the authenticity of the original operating-system event or the collector's identity.
+
+### Regression testing
+
+Full test suite: **101 passed**.
+
+### Conclusion
+
+Linux live evidence collection, normalization, signing, manifest persistence, and cryptographic signature verification were demonstrated successfully.
+
+Independent collector approval remains pending and must be established through an independently verified public-key fingerprint before the Linux collector can be treated as trusted.
