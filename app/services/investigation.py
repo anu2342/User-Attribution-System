@@ -262,16 +262,18 @@ async def investigate_event(
 
     records = correlate_evidence(records)
 
-    # Load and validate USN evidence separately.
-    usn_records, usn_limitations = load_usn_evidence(
-        request=request,
-        security_service=security_service,
-        validator=validator,
-        start_time=start_time,
-        end_time=end_time,
-    )
+    # USN evidence is Windows-specific.
+    usn_records = []
 
-    limitations.extend(usn_limitations)
+    if request.os.value.upper() == "WINDOWS":
+        usn_records, usn_limitations = load_usn_evidence(
+            request=request,
+            security_service=security_service,
+            validator=validator,
+            start_time=start_time,
+            end_time=end_time,
+        )
+        limitations.extend(usn_limitations)
 
     if usn_records:
         limitations.append(

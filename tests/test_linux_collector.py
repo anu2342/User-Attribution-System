@@ -1,4 +1,3 @@
-import subprocess
 from unittest.mock import patch
 
 import pytest
@@ -6,51 +5,53 @@ import pytest
 from app.adapters.linux_collector import LinuxAuditCollector
 
 
-def test_collect_returns_audit_records():
-    output = (
-        'type=SYSCALL msg=audit(1734000000.123:100): success=yes\n'
-        'type=PATH msg=audit(1734000000.123:100): name="/tmp/test.txt"\n'
-        'unrelated output\n'
+@pytest.fixture
+def audit_log(tmp_path, monkeypatch):
+    log = tmp_path / "audit.log"
+
+    monkeypatch.setenv("UAS_LINUX_AUDIT_LOG", str(log))
+    monkeypatch.setenv(
+        "UAS_LINUX_AUDIT_KEYS",
+        "uas_live_test,uas_write_syscalls",
     )
 
-    mock_result = subprocess.CompletedProcess(
-        args=["ausearch"],
-        returncode=0,
-        stdout=output,
-        stderr="",
+    monkeypatch.setattr(
+        "app.adapters.linux_collector.load_dotenv",
+        lambda *args, **kwargs: None,
     )
 
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        return_value=mock_result,
-    ) as mock_run:
-        records = LinuxAuditCollector().collect(max_events=100)
+    return log
+
+
+def make_event(event_id, key="uas_live_test"):
+    return (
+        f'type=SYSCALL msg=audit(1734000000.123:{event_id}): '
+        f'arch=x86_64 syscall=openat success=yes pid=100 '
+        f'key="{key}"\n'
+        f'type=PATH msg=audit(1734000000.123:{event_id}): '
+        f'name="/tmp/test{event_id}.txt"\n'
+    )
+
+
+def test_collect_returns_audit_records(audit_log):
+    audit_log.write_text(make_event(100), encoding="utf-8")
+
+    records = LinuxAuditCollector().collect(max_events=100)
 
     assert len(records) == 2
     assert all("type=" in record for record in records)
-    mock_run.assert_called_once()
 
 
-def test_collect_limits_number_of_events():
-    output = "\n".join(
-        f"type=PATH msg=audit(1734000000.123:{i}): name=/tmp/{i}.txt"
-        for i in range(1, 6)
+def test_collect_limits_number_of_events(audit_log):
+    audit_log.write_text(
+        "".join(make_event(i) for i in range(1, 6)),
+        encoding="utf-8",
     )
 
-    mock_result = subprocess.CompletedProcess(
-        args=["ausearch"],
-        returncode=0,
-        stdout=output,
-        stderr="",
-    )
+    records = LinuxAuditCollector().collect(max_events=2)
 
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        return_value=mock_result,
-    ):
-        records = LinuxAuditCollector().collect(max_events=2)
-
-    assert len(records) == 2
+    assert len(records) == 4
+    assert sum("type=PATH" in line for line in records) == 2
 
 
 @pytest.mark.parametrize("max_events", [0, -1, 1001])
@@ -59,52 +60,46 @@ def test_collect_rejects_invalid_max_events(max_events):
         LinuxAuditCollector().collect(max_events=max_events)
 
 
-def test_collect_handles_missing_ausearch():
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        side_effect=FileNotFoundError,
-    ):
-        with pytest.raises(RuntimeError, match="ausearch is not installed"):
-            LinuxAuditCollector().collect()
-
-
-def test_collect_handles_timeout():
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        side_effect=subprocess.TimeoutExpired("ausearch", 30),
-    ):
-        with pytest.raises(RuntimeError, match="timed out"):
-            LinuxAuditCollector().collect()
-
-
-def test_collect_handles_command_failure():
-    mock_result = subprocess.CompletedProcess(
-        args=["ausearch"],
-        returncode=2,
-        stdout="",
-        stderr="Permission denied",
+def test_collect_accepts_no_matching_events(audit_log):
+    audit_log.write_text(
+        'type=SYSCALL msg=audit(1734000000.123:100): '
+        'success=yes key="unrelated"\n',
+        encoding="utf-8",
     )
 
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        return_value=mock_result,
-    ):
-        with pytest.raises(RuntimeError, match="Permission denied"):
-            LinuxAuditCollector().collect()
-
-
-def test_collect_accepts_no_matching_events():
-    mock_result = subprocess.CompletedProcess(
-        args=["ausearch"],
-        returncode=1,
-        stdout="",
-        stderr="No matches",
-    )
-
-    with patch(
-        "app.adapters.linux_collector.subprocess.run",
-        return_value=mock_result,
-    ):
-        records = LinuxAuditCollector().collect()
+    records = LinuxAuditCollector().collect()
 
     assert records == []
+
+
+def test_collect_includes_matching_write_events(audit_log):
+    audit_log.write_text(
+        make_event(100)
+        + (
+            'type=SYSCALL msg=audit(1734000001.123:101): '
+            'syscall=write success=yes exit=23 a0=3 '
+            'pid=100 key="uas_write_syscalls"\n'
+        ),
+        encoding="utf-8",
+    )
+
+    records = LinuxAuditCollector().collect()
+
+    assert any("type=PATH" in line for line in records)
+    assert any("syscall=write" in line for line in records)
+
+
+def test_collect_ignores_write_events_from_other_processes(audit_log):
+    audit_log.write_text(
+        make_event(100)
+        + (
+            'type=SYSCALL msg=audit(1734000001.123:101): '
+            'syscall=write success=yes exit=23 a0=3 '
+            'pid=200 key="uas_write_syscalls"\n'
+        ),
+        encoding="utf-8",
+    )
+
+    records = LinuxAuditCollector().collect()
+
+    assert not any("syscall=write" in line for line in records)

@@ -220,9 +220,16 @@ class LinuxAuditAdapter:
             number = syscall.get("syscall")
             pid = syscall.get("pid")
 
+            path_records = [
+                r for r in records if r.get("type") == "PATH"
+            ]
+
             path_record = next(
-                (r for r in records if r.get("type") == "PATH"),
-                None,
+                (
+                    r for r in path_records
+                    if r.get("nametype") not in ("PARENT", "UNKNOWN")
+                ),
+                path_records[0] if path_records else None,
             )
 
             # Preserve existing creation and deletion detection.
