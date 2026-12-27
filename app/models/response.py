@@ -64,7 +64,6 @@ class AttributionCandidate(StrictResponseModel):
     evidence_ids: list[str]
     limitations: list[str]
 
-
 class UserAttributionResult(StrictResponseModel):
     schema_version: str
     attribution_id: str
@@ -81,7 +80,7 @@ class UserAttributionResult(StrictResponseModel):
     process_evidence: list[ProcessEvidenceRecord] = []
     evidence_ids: list[str]
     limitations: list[str]
-
+    independent_source_trusted: bool = False
     @field_validator("completed_at")
     @classmethod
     def validate_completed_at(cls, value):
