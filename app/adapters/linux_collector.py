@@ -145,6 +145,7 @@ class LinuxAuditCollector:
         self.integrity_findings = (
             self._check_audit_status()
             + self._check_log_permissions(files)
+            + self._check_forwarding()
         )
 
         events = {}
