@@ -66,6 +66,54 @@ class LinuxAuditCollector:
 
         return findings
 
+    @staticmethod
+    def _check_forwarding():
+        findings = []
+
+        plugin_files = [
+            Path("/etc/audit/plugins.d/au-remote.conf"),
+            Path("/etc/audit/plugins.d/syslog.conf"),
+        ]
+
+        forwarding_enabled = False
+
+        for plugin_file in plugin_files:
+            try:
+                content = subprocess.run(
+                    ["sudo", "-n", "cat", str(plugin_file)],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                findings.append(
+                    f"Audit forwarding configuration could not be inspected: {plugin_file}"
+                )
+                continue
+
+            if content.returncode != 0:
+                findings.append(
+                    f"Audit forwarding configuration could not be inspected: {plugin_file}"
+                )
+                continue
+
+            active = re.search(
+                r"^\s*active\s*=\s*(yes|no)\s*$",
+                content.stdout,
+                re.MULTILINE | re.IGNORECASE,
+            )
+
+            if active and active.group(1).lower() == "yes":
+                forwarding_enabled = True
+
+        if not forwarding_enabled:
+            findings.append(
+                "Audit events are not configured for remote or syslog forwarding"
+            )
+
+        return findings
+
     def collect(self, max_events: int = 100):
         if not 1 <= max_events <= 1000:
             raise ValueError("max_events must be between 1 and 1000")
