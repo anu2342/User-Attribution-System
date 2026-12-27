@@ -257,7 +257,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
-- 92 automated tests passing in the latest local run.
+- 101 automated tests passing in the latest local run.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository

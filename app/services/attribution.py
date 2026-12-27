@@ -165,16 +165,16 @@ def determine_attribution(
                     }
 
                     candidate_limitations.append(
-                        "A matching Windows logon session was observed."
+                        "A matching operating-system login session was observed."
                     )
 
             if login_account is None:
                 candidate_limitations.append(
-                    "No matching Windows logon/session correlation was found."
+                    "No matching operating-system login/session correlation was found."
                 )
 
             candidate_limitations.append(
-                "Windows write-access evidence does not independently identify the cause of the filesystem change."
+                "Write-access evidence does not independently establish the cause of the filesystem change."
             )
 
             process_evidence = get_process_evidence(

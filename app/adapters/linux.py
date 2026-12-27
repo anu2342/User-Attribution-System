@@ -90,6 +90,24 @@ class LinuxAuditAdapter:
         flags = LinuxAuditAdapter._number(flags_value)
         return flags is not None and (flags & 3) in (1, 2)
 
+    @staticmethod
+    def _is_truncating_open(syscall: dict) -> bool:
+        number = syscall.get("syscall")
+        value = syscall.get("a2") if number == "257" else syscall.get("a1")
+
+        if not value:
+            return False
+
+        if "O_TRUNC" in value:
+            return True
+
+        try:
+            flags = int(value, 16)
+        except ValueError:
+            return False
+
+        return bool(flags & 0o1000)
+
     def _make_record(
         self,
         event_id: str,
@@ -270,6 +288,17 @@ class LinuxAuditAdapter:
                     "inode": path_record.get("inode"),
                     "raw_lines": raw_lines.copy(),
                 }
+
+                if self._is_truncating_open(syscall):
+                    results.append(
+                        self._make_record(
+                            event_id,
+                            raw_lines,
+                            syscall,
+                            path_record,
+                            "MODIFIED",
+                        )
+                    )
 
             # x86_64 write, pwrite64, and writev.
             elif number in ("1", "18", "20"):
