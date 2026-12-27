@@ -235,7 +235,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Independent Linux collector approval requires an independently verified public-key fingerprint before the collector can be treated as trusted.
 - Production-grade signing-key management requires additional controls.
 - A file write-access event does not independently prove that file contents changed.
-- Linux evidence collection has been live-tested on Ubuntu 24.04.5; compatibility across other Linux distributions and environments remains to be validated.
+- Linux evidence collection has been live-tested on Ubuntu 24.04.5. Persistent audit rules are configured for the tested file path and write syscalls. Remote/syslog audit forwarding is currently disabled, and the collector reports this as an integrity finding. Centralized tamper-resistant audit-log retention is therefore not established. Compatibility across other Linux distributions and environments remains to be validated.
 - Attribution may return `PARTIAL` or `UNKNOWN` when evidence is insufficient or untrusted.
 - Production deployment requires additional security hardening, monitoring, and operational testing.
 
