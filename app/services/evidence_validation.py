@@ -196,11 +196,18 @@ class EvidenceValidator:
         # 5. Establish independent source trust
 
         independent_source_trusted = (
-            digest_verified
+            record.source != "LINUX_AUDIT"
+            and digest_verified
             and manifest_verified
             and collector_registered
             and signature_verified
         )
+
+        if record.source == "LINUX_AUDIT":
+            reasons.append(
+                "Original Linux audit event authenticity has not been "
+                "independently validated"
+            )
 
         # 6. Final validation
 
