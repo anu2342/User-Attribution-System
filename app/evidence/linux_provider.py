@@ -36,6 +36,14 @@ class LinuxEvidenceProvider:
             records = self.adapter.normalize(raw_events)
 
             for record in records:
+                if not hasattr(record, "coverage_gaps"):
+                    record.coverage_gaps = []
+
+                record.coverage_gaps.extend(
+                    getattr(self.collector, "integrity_findings", [])
+                )
+
+            for record in records:
                 # A signature does not independently establish
                 # original OS event authenticity.
                 record.integrity_verified = False

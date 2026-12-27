@@ -1,12 +1,70 @@
 import os
 import re
+import stat
+import subprocess
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 
 class LinuxAuditCollector:
-    """Collect file-watch and matching write syscall evidence."""
+    """Collect Linux audit evidence and inspect its source security."""
+
+    def __init__(self):
+        self.integrity_findings = []
+
+    @staticmethod
+    def _check_audit_status():
+        findings = []
+        try:
+            result = subprocess.run(
+                ["auditctl", "-s"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ["Unable to inspect Linux audit subsystem status"]
+
+        if result.returncode != 0:
+            return ["Linux audit subsystem status could not be verified"]
+
+        status = {}
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                status[parts[0]] = parts[1:]
+
+        if status.get("enabled", [None])[0] != "1":
+            findings.append("Linux audit subsystem is not enabled")
+        if status.get("failure", [None])[0] != "1":
+            findings.append("Linux audit failure mode is not set to 1")
+        if status.get("lost", [None])[0] != "0":
+            findings.append("Linux audit subsystem reports lost records")
+
+        loginuid = status.get("loginuid_immutable", [])
+        if len(loginuid) < 2 or loginuid[0] != "1" or loginuid[1] != "locked":
+            findings.append("Linux login UID immutability is not locked")
+
+        return findings
+
+    @staticmethod
+    def _check_log_permissions(files):
+        findings = []
+        for path in files:
+            try:
+                metadata = path.stat()
+            except OSError:
+                findings.append(f"Audit log metadata could not be inspected: {path}")
+                continue
+
+            if metadata.st_uid != 0:
+                findings.append(f"Audit log is not owned by root: {path}")
+            if metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                findings.append(f"Audit log is writable by group or others: {path}")
+
+        return findings
 
     def collect(self, max_events: int = 100):
         if not 1 <= max_events <= 1000:
@@ -35,6 +93,11 @@ class LinuxAuditCollector:
             p for p in [audit_log, *audit_log.parent.glob(audit_log.name + ".*")]
             if p.is_file()
         ]
+
+        self.integrity_findings = (
+            self._check_audit_status()
+            + self._check_log_permissions(files)
+        )
 
         events = {}
 
