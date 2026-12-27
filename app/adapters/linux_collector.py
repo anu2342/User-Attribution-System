@@ -18,7 +18,7 @@ class LinuxAuditCollector:
         findings = []
         try:
             result = subprocess.run(
-                ["auditctl", "-s"],
+                ["sudo", "-n", "/usr/sbin/auditctl", "-s"],
                 capture_output=True,
                 text=True,
                 timeout=5,
