@@ -1,0 +1,4 @@
+type=SYSCALL msg=audit(1797422401.123:1001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=5000 comm="python"
+type=PATH msg=audit(1797422401.123:1001): item=0 name="/tmp/test.txt" inode=300 dev=08:01 nametype=NORMAL
+type=SYSCALL msg=audit(1797422401.124:1002): arch=c000003e syscall=1 success=yes exit=23 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=5000 comm="python"
+type=SYSCALL msg=audit(1797422401.125:1003): arch=c000003e syscall=3 success=yes exit=0 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=5000 comm="python"

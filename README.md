@@ -220,7 +220,7 @@ Run the complete test suite:
 ### Latest Verified Test Result
 
 ```text
-101 passed in 0.96s
+109 passed in 3.06s
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
@@ -235,7 +235,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Independent Linux collector approval requires an independently verified public-key fingerprint before the collector can be treated as trusted.
 - Production-grade signing-key management requires additional controls.
 - A file write-access event does not independently prove that file contents changed.
-- Linux evidence collection has been live-tested on Ubuntu 24.04.5. Persistent audit rules are configured for the tested file path and write syscalls. Remote/syslog audit forwarding is currently disabled, and the collector reports this as an integrity finding. Centralized tamper-resistant audit-log retention is therefore not established. Compatibility across other Linux distributions and environments remains to be validated.
+- Linux evidence collection has been live-tested on Ubuntu 24.04.5. Persistent audit rules are configured for the tested file path and write syscalls. Audit events are forwarded over TLS to a separate central Linux audit server, and the UAS collector can retrieve central records over SSH. Local records take precedence when the same native audit event is present in both sources. The central server uses protected audit-log storage and daily SHA-256 checkpoints; checkpoint signatures are generated with Ed25519 and independently verified. These controls improve tamper detection and evidence preservation but do not prove the authenticity of every original operating-system event. Linux records therefore remain conservatively marked as not independently integrity-verified. Compatibility across other Linux distributions and environments remains to be validated.
 - Attribution may return `PARTIAL` or `UNKNOWN` when evidence is insufficient or untrusted.
 - Production deployment requires additional security hardening, monitoring, and operational testing.
 
@@ -257,7 +257,7 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
-- 101 automated tests passing in the latest local run.
+- 109 automated tests passing in the latest local run.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository

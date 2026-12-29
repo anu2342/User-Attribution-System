@@ -1,0 +1,2 @@
+type=SYSCALL msg=audit(1797422400.123:1000): arch=c000003e syscall=257 success=yes exit=3 auid=1000 uid=1000 euid=1000 ses=10 comm="touch"
+type=PATH msg=audit(1797422400.123:1000): item=0 name="/var/log/example.txt" inode=200 dev=08:01 nametype=CREATE
