@@ -10,15 +10,15 @@ Shows the FastAPI Swagger documentation and available API endpoints.
 
 ## 2. API Health Checks
 
-**File:** `02-health-checks.png`
-
-Shows the application's liveness and readiness endpoints.
+**Files:**
+- `02-health-checks.png` — Shows the application's liveness endpoint (`status: alive`).
+- `02-health-checks .png` — Shows the application's readiness endpoint (`status: ready`).
 
 ## 3. Automated Test Results
 
 **File:** `04-test-results.png`
 
-Shows the local automated test result: **81 passed**.
+Shows an earlier local automated test result: **81 passed**. The latest full test suite result is **109 passed**, as recorded in `../UAS_Evidence_and_Validation.md`.
 
 ## Screenshot Availability
 

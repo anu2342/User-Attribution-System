@@ -18,7 +18,7 @@ It distinguishes software test results, cryptographic evidence integrity, operat
 **Latest verified result:**
 
 ```text
-81 passed in 1.37s
+109 passed in 3.30s
 ```
 
 The automated tests cover evidence adapters, digital signing, evidence validation, collector trust, investigation workflows, background processing, and integration scenarios.
@@ -202,10 +202,61 @@ This is an intentional security limitation. A valid cryptographic signature prov
 
 ### Regression testing
 
-Full test suite: **101 passed**.
+Full test suite: **109 passed**.
 
 ### Conclusion
 
 Linux live evidence collection, normalization, signing, manifest persistence, and cryptographic signature verification were demonstrated successfully.
 
-Independent collector approval remains pending and must be established through an independently verified public-key fingerprint before the Linux collector can be treated as trusted.
+The validation values above record the earlier collector-registry validation scenario. They must not be interpreted as proof that independent collector trust has since been established.
+
+## Central Audit Collection and Integrity Protection
+
+### Central audit retrieval
+
+The Linux audit forwarding and central retrieval workflow was tested using two Ubuntu virtual machines:
+
+- Source host: `abhi-VirtualBox`
+- Central audit host: `uas-audit-server1`
+- Forwarding: rsyslog over TLS
+- Central log location: `/var/log/remote-audit/`
+- Retrieval: SSH-based central audit log collection
+
+A live retrieval test returned 14 records. The test file's creation and deletion events were present in the central records, with the observed actor, login account, and session information.
+
+### Checkpoint integrity
+
+A daily SHA-256 checkpoint workflow was configured on the central audit server. The checkpoint was signed using an Ed25519 private key retained on the Windows signing machine. The corresponding public key was used to verify the signature.
+
+The 29 December 2026 checkpoint signature was independently verified successfully.
+
+This demonstrates checkpoint integrity verification for the tested checkpoint. It does not, by itself, prove that every source event is authentic, that the collector is independently trusted, or that the audit infrastructure is immune to compromise.
+
+### Current attribution result
+
+A Linux live API test returned:
+
+- API job status: `PARTIAL`
+- Attribution status: `VERIFIED`
+- Event: `LINUX-1798221659.554:3976447`
+- Observed file operation: `MODIFIED`
+- Operating-system principal: `root`
+- Login account: `abhi`
+
+`VERIFIED` refers to the attribution conclusion supported by the available evidence. `PARTIAL` indicates that the overall evidence set does not establish every independent trust requirement.
+
+### Security limitations
+
+The service deliberately distinguishes:
+
+- Observed operating-system identity from originating login identity.
+- Event digest and manifest integrity from source authenticity.
+- Central log availability from independent collector trust.
+- Filesystem-change corroboration from proof of the actor.
+- A verified attribution conclusion from complete evidence coverage.
+
+Independent collector approval and further production security validation remain necessary.
+
+### Regression testing
+
+Full test suite: **109 passed**.
