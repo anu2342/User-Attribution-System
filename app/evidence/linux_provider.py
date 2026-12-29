@@ -1,5 +1,8 @@
+import re
+
 from app.adapters.linux import LinuxAuditAdapter
 from app.adapters.linux_collector import LinuxAuditCollector
+from app.adapters.central_linux_collector import CentralLinuxAuditCollector
 from app.evidence.provider import EvidenceNotFoundError
 from app.config import settings
 
@@ -16,6 +19,7 @@ class LinuxEvidenceProvider:
         self.host_id = host_id
         self.security_service = security_service
         self.collector = LinuxAuditCollector()
+        self.central_collector = CentralLinuxAuditCollector()
 
         self.adapter = LinuxAuditAdapter(
             host_id=host_id,
@@ -27,25 +31,71 @@ class LinuxEvidenceProvider:
         self.max_events = max_events
         self._records = None
 
-    def _load_records(self):
-        if self._records is None:
-            raw_events = self.collector.collect(
+    @staticmethod
+    def _event_id(line):
+        match = re.search(r"msg=audit\(([^)]+)\)", line)
+        return match.group(1) if match else None
+
+    def _collect_combined_events(self):
+        local_lines = self.collector.collect(
+            max_events=self.max_events
+        )
+
+        # Keep local records as the preferred source when the same
+        # native audit event is present in both sources.
+        events = {}
+
+        for line in local_lines:
+            event_id = self._event_id(line)
+            if event_id:
+                events.setdefault(event_id, []).append(line)
+
+        central_error = None
+
+        try:
+            central_lines = self.central_collector.collect(
                 max_events=self.max_events
             )
 
+            for line in central_lines:
+                event_id = self._event_id(line)
+                if event_id and event_id not in events:
+                    events.setdefault(event_id, []).append(line)
+
+        except (OSError, RuntimeError, ValueError) as exc:
+            central_error = (
+                "Central audit evidence retrieval failed: "
+                + str(exc)[:200]
+            )
+
+        combined = [
+            line
+            for event_lines in events.values()
+            for line in event_lines
+        ]
+
+        findings = list(
+            getattr(self.collector, "integrity_findings", [])
+        )
+
+        if central_error:
+            findings.append(central_error)
+
+        return combined, findings
+
+    def _load_records(self):
+        if self._records is None:
+            raw_events, findings = self._collect_combined_events()
             records = self.adapter.normalize(raw_events)
 
             for record in records:
                 if not hasattr(record, "coverage_gaps"):
                     record.coverage_gaps = []
 
-                record.coverage_gaps.extend(
-                    getattr(self.collector, "integrity_findings", [])
-                )
+                record.coverage_gaps.extend(findings)
 
-            for record in records:
-                # A signature does not independently establish
-                # original OS event authenticity.
+                # A collector signature does not independently establish
+                # original OS audit event authenticity.
                 record.integrity_verified = False
 
                 if self.security_service is not None:
@@ -96,4 +146,5 @@ class LinuxEvidenceProvider:
                     continue
 
             results.append(record)
+
         return results

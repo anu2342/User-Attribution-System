@@ -68,49 +68,47 @@ class LinuxAuditCollector:
 
     @staticmethod
     def _check_forwarding():
+        config_file = Path("/etc/rsyslog.d/10-remote.conf")
+
+        try:
+            result = subprocess.run(
+                ["cat", str(config_file)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return [
+                f"Rsyslog forwarding configuration could not be inspected: {config_file}"
+            ]
+
+        if result.returncode != 0:
+            return [
+                f"Rsyslog forwarding configuration could not be inspected: {config_file}"
+            ]
+
+        content = result.stdout
+
+        required_settings = {
+            "imfile input": r'module\s*\(\s*load\s*=\s*"imfile"',
+            "local audit log source": r'File\s*=\s*"/var/log/audit/audit\.log"',
+            "omfwd forwarding action": r'type\s*=\s*"omfwd"',
+            "central audit server": r'target\s*=\s*"192\.168\.56\.109"',
+            "TCP transport": r'protocol\s*=\s*"tcp"',
+            "TLS transport": r'StreamDriver\s*=\s*"gtls"',
+            "TLS encryption": r'StreamDriverMode\s*=\s*"1"',
+            "certificate authentication": r'StreamDriverAuthMode\s*=\s*"x509/name"',
+            "central certificate identity": r'StreamDriverPermittedPeers\s*=\s*"uas-audit-server"',
+        }
+
         findings = []
 
-        plugin_files = [
-            Path("/etc/audit/plugins.d/au-remote.conf"),
-            Path("/etc/audit/plugins.d/syslog.conf"),
-        ]
-
-        forwarding_enabled = False
-
-        for plugin_file in plugin_files:
-            try:
-                content = subprocess.run(
-                    ["sudo", "-n", "cat", str(plugin_file)],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
+        for description, pattern in required_settings.items():
+            if not re.search(pattern, content, re.IGNORECASE):
                 findings.append(
-                    f"Audit forwarding configuration could not be inspected: {plugin_file}"
+                    f"Rsyslog forwarding configuration missing: {description}"
                 )
-                continue
-
-            if content.returncode != 0:
-                findings.append(
-                    f"Audit forwarding configuration could not be inspected: {plugin_file}"
-                )
-                continue
-
-            active = re.search(
-                r"^\s*active\s*=\s*(yes|no)\s*$",
-                content.stdout,
-                re.MULTILINE | re.IGNORECASE,
-            )
-
-            if active and active.group(1).lower() == "yes":
-                forwarding_enabled = True
-
-        if not forwarding_enabled:
-            findings.append(
-                "Audit events are not configured for remote or syslog forwarding"
-            )
 
         return findings
 
