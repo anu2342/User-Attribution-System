@@ -120,3 +120,81 @@ def test_collect_rejects_missing_central_configuration(
 
     with pytest.raises(RuntimeError, match="configuration is incomplete"):
         CentralLinuxAuditCollector().collect()
+
+
+def test_collect_for_event_ids_retrieves_exact_central_events(
+    central_config, monkeypatch
+):
+    output = (
+        "type=SYSCALL msg=audit(1734000000.123:100): success=yes\n"
+        "type=PATH msg=audit(1734000000.123:100): name=/tmp/test.txt\n"
+    )
+
+    run = Mock(
+        return_value=SimpleNamespace(
+            returncode=0,
+            stdout=output,
+            stderr="",
+        )
+    )
+    monkeypatch.setattr(
+        "app.adapters.central_linux_collector.subprocess.run",
+        run,
+    )
+
+    records = CentralLinuxAuditCollector().collect_for_event_ids(
+        ["1734000000.123:100"]
+    )
+
+    assert len(records) == 2
+    assert all("1734000000.123:100" in line for line in records)
+    remote_command = run.call_args.args[0][-1]
+    assert "1734000000.123:100" in remote_command
+
+
+def test_collect_for_event_ids_deduplicates_ids(
+    central_config, monkeypatch
+):
+    run = Mock(
+        return_value=SimpleNamespace(
+            returncode=0,
+            stdout="",
+            stderr="",
+        )
+    )
+    monkeypatch.setattr(
+        "app.adapters.central_linux_collector.subprocess.run",
+        run,
+    )
+
+    CentralLinuxAuditCollector().collect_for_event_ids(
+        ["1734000000.123:100", "1734000000.123:100"]
+    )
+
+    remote_command = run.call_args.args[0][-1]
+    assert remote_command.count("1734000000.123:100") == 1
+
+
+@pytest.mark.parametrize(
+    "event_ids",
+    [
+        ["invalid-event-id"],
+        ["1734000000.123:100; rm -rf /"],
+    ],
+)
+def test_collect_for_event_ids_rejects_invalid_ids(event_ids):
+    with pytest.raises(ValueError, match="invalid audit event ID"):
+        CentralLinuxAuditCollector().collect_for_event_ids(event_ids)
+
+
+def test_collect_for_event_ids_returns_empty_for_no_ids(
+    central_config, monkeypatch
+):
+    run = Mock()
+    monkeypatch.setattr(
+        "app.adapters.central_linux_collector.subprocess.run",
+        run,
+    )
+
+    assert CentralLinuxAuditCollector().collect_for_event_ids([]) == []
+    run.assert_not_called()

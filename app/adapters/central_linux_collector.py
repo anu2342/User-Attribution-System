@@ -1,4 +1,6 @@
 import os
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -14,6 +16,98 @@ class CentralLinuxAuditCollector:
 
     def __init__(self):
         self.integrity_findings = []
+
+    EVENT_ID_PATTERN = re.compile(r"^\d+(?:\.\d+)?:\d+$")
+
+    def collect_for_event_ids(self, event_ids: list[str]) -> list[str]:
+        """Retrieve complete central copies of specific audit event IDs."""
+        if not event_ids:
+            return []
+
+        if len(event_ids) > self.MAX_EVENTS:
+            raise ValueError("event_ids cannot contain more than 1000 items")
+
+        unique_ids = list(dict.fromkeys(event_ids))
+
+        if any(
+            not isinstance(event_id, str)
+            or not self.EVENT_ID_PATTERN.fullmatch(event_id)
+            for event_id in unique_ids
+        ):
+            raise ValueError("event_ids contains an invalid audit event ID")
+
+        root = Path(__file__).resolve().parents[2]
+        load_dotenv(root / ".env", override=True)
+
+        if os.getenv("UAS_CENTRAL_AUDIT_ENABLED", "false").lower() != "true":
+            return []
+
+        required = (
+            "UAS_CENTRAL_AUDIT_HOST",
+            "UAS_CENTRAL_AUDIT_USER",
+            "UAS_CENTRAL_AUDIT_LOG",
+            "UAS_CENTRAL_AUDIT_SSH_KEY",
+        )
+        missing = [name for name in required if not os.getenv(name)]
+        if missing:
+            raise RuntimeError(
+                "Central audit configuration is incomplete: "
+                + ", ".join(missing)
+            )
+
+        host = os.environ["UAS_CENTRAL_AUDIT_HOST"]
+        user = os.environ["UAS_CENTRAL_AUDIT_USER"]
+        remote_log = os.environ["UAS_CENTRAL_AUDIT_LOG"]
+        key_file = os.environ["UAS_CENTRAL_AUDIT_SSH_KEY"]
+
+        if not Path(key_file).is_file():
+            raise RuntimeError("Central audit SSH private key is unavailable")
+
+        grep_args = [
+            "grep", "-aF",
+            *[
+                argument
+                for event_id in unique_ids
+                for argument in ("-e", event_id)
+            ],
+            "--", remote_log,
+        ]
+        remote_command = shlex.join(grep_args) + " || [ $? -eq 1 ]"
+
+        command = [
+            "ssh",
+            "-i", key_file,
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", "ConnectTimeout=5",
+            f"{user}@{host}",
+            remote_command,
+        ]
+
+        try:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(
+                "Central audit log retrieval failed"
+            ) from exc
+
+        if result.returncode != 0:
+            raise RuntimeError(
+                "Central audit log retrieval failed: "
+                + result.stderr.strip()[:300]
+            )
+
+        return [
+            line.replace("#035", " ")
+            for line in result.stdout.splitlines()
+            if "msg=audit(" in line and "type=" in line
+        ]
 
     def collect(self, max_events: int = 100) -> list[str]:
         if not 1 <= max_events <= self.MAX_EVENTS:

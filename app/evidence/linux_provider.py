@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 
 from app.adapters.linux import LinuxAuditAdapter
 from app.adapters.linux_collector import LinuxAuditCollector
@@ -36,43 +37,49 @@ class LinuxEvidenceProvider:
         match = re.search(r"msg=audit\(([^)]+)\)", line)
         return match.group(1) if match else None
 
+    @staticmethod
+    def _record_type(line):
+        match = re.search(r"(?:^|\s)type=([A-Z0-9_]+)", line)
+        return match.group(1) if match else None
+
+    @classmethod
+    def _event_record_counts(cls, lines):
+        return Counter(
+            record_type
+            for line in lines
+            if (record_type := cls._record_type(line)) is not None
+        )
+
     def _collect_combined_events(self):
         local_lines = self.collector.collect(
             max_events=self.max_events
         )
 
-        # Keep local records as the preferred source when the same
-        # native audit event is present in both sources.
-        events = {}
-
+        local_events = {}
         for line in local_lines:
             event_id = self._event_id(line)
             if event_id:
-                events.setdefault(event_id, []).append(line)
+                local_events.setdefault(event_id, []).append(line)
 
         central_error = None
+        central_lines = []
 
-        try:
-            central_lines = self.central_collector.collect(
-                max_events=self.max_events
-            )
+        if local_events:
+            try:
+                central_lines = self.central_collector.collect_for_event_ids(
+                    list(local_events)
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                central_error = (
+                    "Central audit evidence retrieval failed: "
+                    + str(exc)[:200]
+                )
 
-            for line in central_lines:
-                event_id = self._event_id(line)
-                if event_id and event_id not in events:
-                    events.setdefault(event_id, []).append(line)
-
-        except (OSError, RuntimeError, ValueError) as exc:
-            central_error = (
-                "Central audit evidence retrieval failed: "
-                + str(exc)[:200]
-            )
-
-        combined = [
-            line
-            for event_lines in events.values()
-            for line in event_lines
-        ]
+        central_events = {}
+        for line in central_lines:
+            event_id = self._event_id(line)
+            if event_id:
+                central_events.setdefault(event_id, []).append(line)
 
         findings = list(
             getattr(self.collector, "integrity_findings", [])
@@ -80,6 +87,34 @@ class LinuxEvidenceProvider:
 
         if central_error:
             findings.append(central_error)
+        else:
+            for event_id, local_event_lines in local_events.items():
+                central_event_lines = central_events.get(event_id, [])
+
+                if not central_event_lines:
+                    findings.append(
+                        f"Central audit copy missing for event {event_id}"
+                    )
+                    continue
+
+                local_counts = self._event_record_counts(local_event_lines)
+                central_counts = self._event_record_counts(
+                    central_event_lines
+                )
+
+                if local_counts != central_counts:
+                    findings.append(
+                        f"Central audit record-type mismatch for event {event_id}: "
+                        f"local={dict(local_counts)}, "
+                        f"central={dict(central_counts)}"
+                    )
+
+        # Local audit records remain the preferred normalization source.
+        combined = [
+            line
+            for event_lines in local_events.values()
+            for line in event_lines
+        ]
 
         return combined, findings
 
@@ -94,7 +129,7 @@ class LinuxEvidenceProvider:
 
                 record.coverage_gaps.extend(findings)
 
-                # A collector signature does not independently establish
+                # Collector signatures do not independently establish
                 # original OS audit event authenticity.
                 record.integrity_verified = False
 
