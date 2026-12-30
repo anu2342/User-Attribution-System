@@ -289,7 +289,13 @@ class LinuxAuditAdapter:
                     "raw_lines": raw_lines.copy(),
                 }
 
-                if self._is_truncating_open(syscall):
+                if (
+                    self._is_truncating_open(syscall)
+                    and (
+                        not path_record
+                        or path_record.get("nametype") != "CREATE"
+                    )
+                ):
                     results.append(
                         self._make_record(
                             event_id,

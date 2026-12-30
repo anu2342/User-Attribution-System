@@ -145,3 +145,17 @@ def test_normalize_linux_file_modification():
     assert len(record.raw_event_data.splitlines()) == 3
     assert "syscall=257" in record.raw_event_data
     assert "syscall=1" in record.raw_event_data
+
+
+def test_new_file_with_create_and_truncate_flags_is_only_created():
+    lines = [
+        'type=SYSCALL msg=audit(1797422402.123:1005): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_CREAT|O_TRUNC auid=1000 uid=1000 euid=1000 ses=10 pid=5001 comm="python"',
+        'type=PATH msg=audit(1797422402.123:1005): item=0 name="/tmp/new.txt" inode=301 dev=08:01 nametype=CREATE',
+    ]
+
+    adapter = LinuxAuditAdapter("HOST-001")
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "CREATED"
+    assert results[0].file_path == "/tmp/new.txt"
