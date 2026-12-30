@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from app.evidence.provider import NormalizedEvidenceRecord
 
 from app.services.correlation import (
+    correlate_evidence,
     filter_matching_evidence,
     identify_actor_candidates,
 )
@@ -98,3 +99,19 @@ def test_missing_actor_is_not_candidate():
     candidates = identify_actor_candidates([record])
 
     assert candidates == {}
+
+
+
+def test_correlation_preserves_different_event_types_for_same_audit_event():
+    created = create_record("1000", "LINUX-1798539644.503:896")
+    modified = create_record("1000", "LINUX-1798539644.503:896")
+    created.event_type = "CREATED"
+    modified.event_type = "MODIFIED"
+
+    correlated = correlate_evidence([created, modified])
+
+    assert len(correlated) == 2
+    assert {record.event_type for record in correlated} == {
+        "CREATED",
+        "MODIFIED",
+    }

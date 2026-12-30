@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from enum import Enum
 from typing import Optional
@@ -54,6 +53,12 @@ class ProcessEvidenceRecord(StrictResponseModel):
     process_id: Optional[str]
     process_name: Optional[str]
     evidence_id: str
+    integrity_verified: bool = False
+    digest_verified: bool = False
+    manifest_verified: bool = False
+    collector_registered: bool = False
+    signature_verified: bool = False
+    independent_source_trusted: bool = False
 
 
 class AttributionCandidate(StrictResponseModel):
@@ -63,6 +68,7 @@ class AttributionCandidate(StrictResponseModel):
     session: Optional[SessionRecord]
     evidence_ids: list[str]
     limitations: list[str]
+
 
 class UserAttributionResult(StrictResponseModel):
     schema_version: str
@@ -81,6 +87,7 @@ class UserAttributionResult(StrictResponseModel):
     evidence_ids: list[str]
     limitations: list[str]
     independent_source_trusted: bool = False
+
     @field_validator("completed_at")
     @classmethod
     def validate_completed_at(cls, value):

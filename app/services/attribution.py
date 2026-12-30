@@ -35,12 +35,20 @@ def is_trusted_evidence(record):
 
 
 def get_process_evidence(records):
-    """Return process details captured in the original operation evidence."""
+    """Return process details and trust-validation results."""
     return [
         {
             "process_id": record.process_id,
             "process_name": record.process_name,
             "evidence_id": record.evidence_id,
+            "integrity_verified": getattr(record, "integrity_verified", False),
+            "digest_verified": getattr(record, "digest_verified", False),
+            "manifest_verified": getattr(record, "manifest_verified", False),
+            "collector_registered": getattr(record, "collector_registered", False),
+            "signature_verified": getattr(record, "signature_verified", False),
+            "independent_source_trusted": getattr(
+                record, "independent_source_trusted", False
+            ),
         }
         for record in records
         if record.process_id or record.process_name

@@ -155,6 +155,10 @@ def load_usn_evidence(
             )
 
             record.integrity_verified = validation.valid
+            record.digest_verified = validation.digest_verified
+            record.manifest_verified = validation.manifest_verified
+            record.collector_registered = validation.collector_registered
+            record.signature_verified = validation.signature_verified
             record.independent_source_trusted = (
                 validation.independent_source_trusted
             )
@@ -321,6 +325,10 @@ async def investigate_event(
                 validation = validator.validate(record)
 
                 record.integrity_verified = validation.valid
+                record.digest_verified = validation.digest_verified
+                record.manifest_verified = validation.manifest_verified
+                record.collector_registered = validation.collector_registered
+                record.signature_verified = validation.signature_verified
                 record.independent_source_trusted = (
                     validation.independent_source_trusted
                 )
@@ -361,6 +369,10 @@ async def investigate_event(
         validation = validator.validate(record)
 
         record.integrity_verified = validation.valid
+        record.digest_verified = validation.digest_verified
+        record.manifest_verified = validation.manifest_verified
+        record.collector_registered = validation.collector_registered
+        record.signature_verified = validation.signature_verified
         record.independent_source_trusted = (
             validation.independent_source_trusted
         )
@@ -749,6 +761,13 @@ async def investigate_event(
 
                 validation = validator.validate(record)
                 record.integrity_verified = validation.valid
+                record.digest_verified = validation.digest_verified
+                record.manifest_verified = validation.manifest_verified
+                record.collector_registered = validation.collector_registered
+                record.signature_verified = validation.signature_verified
+                record.independent_source_trusted = (
+                    validation.independent_source_trusted
+                )
 
                 print(
                     "UAS_VALIDATION_DEBUG:",
@@ -785,6 +804,13 @@ async def investigate_event(
 
         validation = validator.validate(record)
         record.integrity_verified = validation.valid
+        record.digest_verified = validation.digest_verified
+        record.manifest_verified = validation.manifest_verified
+        record.collector_registered = validation.collector_registered
+        record.signature_verified = validation.signature_verified
+        record.independent_source_trusted = (
+            validation.independent_source_trusted
+        )
 
         print(
             "UAS_VALIDATION_DEBUG:",

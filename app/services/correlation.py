@@ -14,6 +14,7 @@ def correlate_evidence(
             record.boot_id,
             record.native_record_id,
             record.evidence_id,
+            record.event_type,
         )
 
         unique_records[key] = record
