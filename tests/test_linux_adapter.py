@@ -159,3 +159,20 @@ def test_new_file_with_create_and_truncate_flags_is_only_created():
     assert len(results) == 1
     assert results[0].event_type == "CREATED"
     assert results[0].file_path == "/tmp/new.txt"
+
+
+def test_numeric_linux_open_flags_detect_append_and_truncate():
+    append_flags = {
+        "syscall": "257",
+        "a2": "0x401",  # O_WRONLY | O_APPEND
+    }
+    truncate_flags = {
+        "syscall": "257",
+        "a2": "0x201",  # O_WRONLY | O_TRUNC
+    }
+
+    assert LinuxAuditAdapter._is_writable_open(append_flags) is True
+    assert LinuxAuditAdapter._is_truncating_open(append_flags) is False
+
+    assert LinuxAuditAdapter._is_writable_open(truncate_flags) is True
+    assert LinuxAuditAdapter._is_truncating_open(truncate_flags) is True
