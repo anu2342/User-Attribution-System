@@ -43,6 +43,7 @@ class NormalizedEvidenceRecord:
     process_id: Optional[str] = None
     process_name: Optional[str] = None
     file_path: Optional[str] = None
+    previous_path: Optional[str] = None
     object_identity: Optional[ObjectIdentity] = None
     event_type: Optional[str] = None
     operation_successful: bool = False

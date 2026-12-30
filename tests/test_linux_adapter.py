@@ -195,3 +195,29 @@ def test_successful_delete_event_preserves_actor_and_file_identity():
     assert results[0].principal_id == "1000"
     assert results[0].login_principal_id == "1000"
     assert results[0].session_id == "10"
+
+
+def test_successful_rename_event_preserves_both_paths_and_actor():
+    lines = [
+        'type=SYSCALL msg=audit(1798653953.097:5528437): arch=c000003e syscall=316 success=yes exit=0 auid=1000 uid=1000 euid=1000 ses=2 pid=8628 comm="mv"',
+        'type=PATH msg=audit(1798653953.097:5528437): item=0 name="/tmp/uas_final_demo/" inode=2883645 dev=08:02 nametype=PARENT',
+        'type=PATH msg=audit(1798653953.097:5528437): item=1 name="/tmp/uas_final_demo/" inode=2883645 dev=08:02 nametype=PARENT',
+        'type=PATH msg=audit(1798653953.097:5528437): item=2 name="/tmp/uas_final_demo/uas_rename_source.txt" inode=2883653 dev=08:02 nametype=DELETE',
+        'type=PATH msg=audit(1798653953.097:5528437): item=3 name="/tmp/uas_final_demo/uas_rename_destination.txt" inode=2883653 dev=08:02 nametype=CREATE',
+    ]
+
+    adapter = LinuxAuditAdapter("HOST-001")
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    record = results[0]
+
+    assert record.event_type == "RENAMED"
+    assert record.file_path == "/tmp/uas_final_demo/uas_rename_destination.txt"
+    assert record.previous_path == "/tmp/uas_final_demo/uas_rename_source.txt"
+    assert record.object_identity.object_id == "2883653"
+    assert record.object_identity.volume_id == "08:02"
+    assert record.principal_id == "1000"
+    assert record.login_principal_id == "1000"
+    assert record.session_id == "2"
+    assert record.process_name == "mv"

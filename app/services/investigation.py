@@ -359,7 +359,20 @@ async def investigate_event(
             if not record.operation_successful:
                 continue
 
-            if object_identity is not None:
+            if request.event_type.value == "RENAMED":
+                if record.file_path != request.file_path:
+                    continue
+
+                if record.previous_path != request.previous_path:
+                    continue
+
+                if (
+                    object_identity is not None
+                    and record.object_identity != object_identity
+                ):
+                    continue
+
+            elif object_identity is not None:
                 if record.object_identity != object_identity:
                     continue
             else:
@@ -795,7 +808,20 @@ async def investigate_event(
             if not record.operation_successful:
                 continue
 
-            if object_identity is not None:
+            if request.event_type.value == "RENAMED":
+                if record.file_path != request.file_path:
+                    continue
+
+                if record.previous_path != request.previous_path:
+                    continue
+
+                if (
+                    object_identity is not None
+                    and record.object_identity != object_identity
+                ):
+                    continue
+
+            elif object_identity is not None:
                 if record.object_identity != object_identity:
                     continue
             else:

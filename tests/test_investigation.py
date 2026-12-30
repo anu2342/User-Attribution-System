@@ -1,4 +1,3 @@
-
 import pytest
 
 from app.models.request import (
@@ -7,7 +6,10 @@ from app.models.request import (
     EventType,
 )
 from app.evidence.fixtures import create_sample_evidence
-from app.evidence.provider import EvidenceNotFoundError
+from app.evidence.provider import (
+    EvidenceNotFoundError,
+    ObjectIdentity,
+)
 from app.services.investigation import investigate_event
 
 
@@ -112,5 +114,101 @@ async def test_investigation_with_no_matching_evidence():
 
     result = await investigate_event(request, provider)
 
+    assert result["attribution_status"] == "UNKNOWN"
+    assert result["actor"] is None
+
+
+@pytest.mark.asyncio
+async def test_investigation_matches_linux_rename_destination_and_source():
+
+    evidence = create_sample_evidence()[0]
+    evidence.event_type = "RENAMED"
+    evidence.file_path = "/tmp/renamed_destination.txt"
+    evidence.previous_path = "/tmp/renamed_source.txt"
+
+    class RenameEvidenceProvider(FixtureEvidenceProvider):
+
+        def __init__(self, record):
+            super().__init__(record)
+            self.queried_paths = []
+
+        async def query(
+            self,
+            host_id,
+            time_window,
+            object_identity,
+            path,
+        ):
+            self.queried_paths.append(path)
+
+            return await super().query(
+                host_id,
+                time_window,
+                object_identity,
+                path,
+            )
+
+    request = UserAttributionRequest(
+        schema_version="1.0",
+        event_id="EVENT-RENAME-001",
+        host_id="HOST-001",
+        os=OperatingSystem.LINUX,
+        detected_at=evidence.timestamp,
+        event_type=EventType.RENAMED,
+        file_path="/tmp/renamed_destination.txt",
+        previous_path="/tmp/renamed_source.txt",
+        file_identity=None,
+        change_window=None,
+        evidence_refs=[],
+        process_attribution_id=None,
+    )
+
+    provider = RenameEvidenceProvider(evidence)
+
+    result = await investigate_event(request, provider)
+
+    assert provider.queried_paths == [
+        "/tmp/renamed_destination.txt",
+        "/tmp/renamed_source.txt",
+    ]
+    assert evidence.evidence_id in result["evidence_ids"]
+    assert result["event_type"] == "RENAMED"
+
+
+@pytest.mark.asyncio
+async def test_rename_investigation_rejects_wrong_source_path_with_same_identity():
+
+    evidence = create_sample_evidence()[0]
+    evidence.event_type = "RENAMED"
+    evidence.file_path = "/tmp/renamed_destination.txt"
+    evidence.previous_path = "/tmp/renamed_source.txt"
+    evidence.object_identity = ObjectIdentity(
+        volume_id="08:02",
+        object_id="2883653",
+    )
+
+    request = UserAttributionRequest(
+        schema_version="1.0",
+        event_id="EVENT-RENAME-WRONG-SOURCE",
+        host_id="HOST-001",
+        os=OperatingSystem.LINUX,
+        detected_at=evidence.timestamp,
+        event_type=EventType.RENAMED,
+        file_path="/tmp/renamed_destination.txt",
+        previous_path="/tmp/different_source.txt",
+        file_identity={
+            "volume_id": "08:02",
+            "object_id": "2883653",
+        },
+        change_window=None,
+        evidence_refs=[],
+        process_attribution_id=None,
+    )
+
+    provider = FixtureEvidenceProvider(evidence)
+
+    result = await investigate_event(request, provider)
+
+    assert result["evidence_count"] == 0
     assert result["attribution_status"] == "UNKNOWN"
     assert result["actor"] is None

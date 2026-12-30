@@ -118,6 +118,7 @@ class LinuxAuditAdapter:
         file_path: Optional[str] = None,
         device: Optional[str] = None,
         inode: Optional[str] = None,
+        previous_path: Optional[str] = None,
     ) -> NormalizedEvidenceRecord:
 
         raw_event_data = "\n".join(raw_lines)
@@ -169,6 +170,7 @@ class LinuxAuditAdapter:
             process_id=syscall.get("pid"),
             process_name=syscall.get("comm"),
             file_path=file_path,
+            previous_path=previous_path,
             object_identity=identity,
             event_type=operation,
             operation_successful=True,
@@ -250,8 +252,41 @@ class LinuxAuditAdapter:
                 path_records[0] if path_records else None,
             )
 
-            # Preserve existing creation and deletion detection.
-            if path_record:
+            # Detect rename operations from paired PATH records.
+            rename_syscalls = ("82", "264", "316")
+
+            non_parent_paths = [
+                r for r in path_records
+                if r.get("nametype") not in ("PARENT", "UNKNOWN")
+            ]
+            delete_paths = [
+                r for r in non_parent_paths
+                if r.get("nametype") == "DELETE"
+            ]
+            create_paths = [
+                r for r in non_parent_paths
+                if r.get("nametype") == "CREATE"
+            ]
+
+            if (
+                number in rename_syscalls
+                and len(delete_paths) == 1
+                and len(create_paths) == 1
+            ):
+                source_path = delete_paths[0]
+                destination_path = create_paths[0]
+
+                results.append(
+                    self._make_record(
+                        event_id,
+                        raw_lines,
+                        syscall,
+                        destination_path,
+                        "RENAMED",
+                        previous_path=source_path.get("name"),
+                    )
+                )
+            elif path_record:
                 nametype = path_record.get("nametype")
 
                 if nametype in ("CREATE", "DELETE"):
