@@ -176,3 +176,22 @@ def test_numeric_linux_open_flags_detect_append_and_truncate():
 
     assert LinuxAuditAdapter._is_writable_open(truncate_flags) is True
     assert LinuxAuditAdapter._is_truncating_open(truncate_flags) is True
+
+
+def test_successful_delete_event_preserves_actor_and_file_identity():
+    lines = [
+        'type=SYSCALL msg=audit(1797422403.123:1006): arch=c000003e syscall=87 success=yes exit=0 auid=1000 uid=1000 euid=1000 ses=10 pid=5002 comm="rm"',
+        'type=PATH msg=audit(1797422403.123:1006): item=0 name="/tmp/deleted.txt" inode=302 dev=08:01 nametype=DELETE',
+    ]
+
+    adapter = LinuxAuditAdapter("HOST-001")
+    results = adapter.normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "DELETED"
+    assert results[0].file_path == "/tmp/deleted.txt"
+    assert results[0].object_identity.object_id == "302"
+    assert results[0].object_identity.volume_id == "08:01"
+    assert results[0].principal_id == "1000"
+    assert results[0].login_principal_id == "1000"
+    assert results[0].session_id == "10"
