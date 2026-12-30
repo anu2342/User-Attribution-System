@@ -6,13 +6,17 @@ from dotenv import load_dotenv
 
 
 class CentralLinuxAuditCollector:
-    """Retrieve forwarded Linux audit records from the central audit server."""
+    """Retrieve bounded forwarded Linux audit records from the central server."""
+
+    MAX_EVENTS = 1000
+    LINES_PER_EVENT = 20
+    MAX_REMOTE_LINES = MAX_EVENTS * LINES_PER_EVENT
 
     def __init__(self):
         self.integrity_findings = []
 
     def collect(self, max_events: int = 100) -> list[str]:
-        if not 1 <= max_events <= 1000:
+        if not 1 <= max_events <= self.MAX_EVENTS:
             raise ValueError("max_events must be between 1 and 1000")
 
         root = Path(__file__).resolve().parents[2]
@@ -45,6 +49,15 @@ class CentralLinuxAuditCollector:
         if not Path(key_file).is_file():
             raise RuntimeError("Central audit SSH private key is unavailable")
 
+        line_limit = min(
+            self.MAX_REMOTE_LINES,
+            max_events * self.LINES_PER_EVENT,
+        )
+
+        remote_command = (
+            f"tail -n {line_limit} -- {remote_log}"
+        )
+
         command = [
             "ssh",
             "-i", key_file,
@@ -52,7 +65,7 @@ class CentralLinuxAuditCollector:
             "-o", "StrictHostKeyChecking=yes",
             "-o", "ConnectTimeout=5",
             f"{user}@{host}",
-            "cat", remote_log,
+            remote_command,
         ]
 
         try:
@@ -74,26 +87,32 @@ class CentralLinuxAuditCollector:
                 + result.stderr.strip()[:300]
             )
 
-        lines = [
-            line.strip()
-            for line in result.stdout.splitlines()
-            if "msg=audit(" in line and "type=" in line
-        ]
-
         events = {}
-        for line in lines:
+
+        for line in result.stdout.splitlines():
+            if "msg=audit(" not in line or "type=" not in line:
+                continue
+
             start = line.find("msg=audit(")
-            event_id = line[start + len("msg=audit("):].split(")", 1)[0]
-            events.setdefault(event_id, []).append(line)
+            event_id = (
+                line[start + len("msg=audit("):]
+                .split(")", 1)[0]
+            )
 
-        ordered = sorted(
-            events.items(),
-            key=lambda item: (
-                float(item[0].split(":")[0]),
-                int(item[0].rsplit(":", 1)[1]),
-            ),
-        )
+            if ":" not in event_id:
+                continue
 
+            events.setdefault(event_id, []).append(line.strip())
+
+        def event_sort_key(item):
+            event_id = item[0]
+            try:
+                timestamp, serial = event_id.rsplit(":", 1)
+                return float(timestamp), int(serial)
+            except (ValueError, TypeError):
+                return 0.0, 0
+
+        ordered = sorted(events.items(), key=event_sort_key)
         selected = ordered[-max_events:]
 
         return [
