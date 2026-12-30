@@ -268,13 +268,23 @@ class LinuxAuditAdapter:
                 if r.get("nametype") == "CREATE"
             ]
 
+            rename_pairs = [
+                (deleted, created)
+                for deleted in delete_paths
+                for created in create_paths
+                if (
+                    deleted.get("inode")
+                    and created.get("inode")
+                    and deleted.get("inode") == created.get("inode")
+                    and deleted.get("dev") == created.get("dev")
+                )
+            ]
+
             if (
                 number in rename_syscalls
-                and len(delete_paths) == 1
-                and len(create_paths) == 1
+                and len(rename_pairs) == 1
             ):
-                source_path = delete_paths[0]
-                destination_path = create_paths[0]
+                source_path, destination_path = rename_pairs[0]
 
                 results.append(
                     self._make_record(
