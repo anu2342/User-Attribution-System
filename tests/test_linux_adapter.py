@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import pwd
 
 from app.adapters.linux import (
     LinuxAuditAdapter,
@@ -141,7 +142,7 @@ def test_normalize_linux_file_modification():
     assert record.process_id == "5000"
     assert record.process_name == "python"
     assert record.operation_successful is True
-    assert record.username == "abhi"
+    assert record.username == pwd.getpwuid(1000).pw_name
     assert len(record.raw_event_data.splitlines()) == 3
     assert "syscall=257" in record.raw_event_data
     assert "syscall=1" in record.raw_event_data

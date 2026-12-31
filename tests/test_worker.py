@@ -14,7 +14,7 @@ async def test_worker_processes_job(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         worker,
-        "EvidenceSecurityService",
+        "LinuxEvidenceSecurityService",
         lambda: None,
     )
 

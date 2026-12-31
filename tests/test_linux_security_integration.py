@@ -14,8 +14,7 @@ from app.security.evidence_signing import EvidenceSigningService
 
 
 def test_linux_security_service_signs_and_saves_manifest(tmp_path):
-    private_path = settings.linux_collector_private_key_path
-    public_path = settings.linux_collector_public_key_path
+    private_key, public_key = EvidenceSigningService.generate_key_pair()
 
     database_path = tmp_path / "linux_test_manifests.db"
     initialize_manifest_database(database_path)
@@ -24,9 +23,9 @@ def test_linux_security_service_signs_and_saves_manifest(tmp_path):
         LinuxEvidenceSecurityService
     )
 
-    service.private_key_pem = private_path.read_text(encoding="utf-8")
-    service.public_key_pem = public_path.read_text(encoding="utf-8")
-    service.collector_public_key_pem = service.public_key_pem
+    service.private_key_pem = private_key
+    service.public_key_pem = public_key
+    service.collector_public_key_pem = public_key
     service.signed_manifests = {}
 
     raw_event = (
@@ -74,17 +73,14 @@ def test_linux_security_service_signs_and_saves_manifest(tmp_path):
     assert record.evidence_id in service.signed_manifests
     assert service.collector_public_key_pem == service.public_key_pem
 
+
 def test_linux_signed_evidence_remains_untrusted_without_collector_registration(
     tmp_path,
 ):
     from app.security.collector_trust import CollectorTrustRegistry
     from app.services.evidence_validation import EvidenceValidator
 
-    private_path = settings.linux_collector_private_key_path
-    public_path = settings.linux_collector_public_key_path
-
-    private_key = private_path.read_text(encoding="utf-8")
-    public_key = public_path.read_text(encoding="utf-8")
+    private_key, public_key = EvidenceSigningService.generate_key_pair()
 
     raw_event = (
         b"type=SYSCALL msg=audit(1798110000.123:101): "
