@@ -71,24 +71,11 @@ class LinuxAuditCollector:
         config_file = Path(os.getenv("UAS_LINUX_RSYSLOG_CONFIG", "/etc/rsyslog.d/10-remote.conf"))
 
         try:
-            result = subprocess.run(
-                ["cat", str(config_file)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+            content = config_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
             return [
                 f"Rsyslog forwarding configuration could not be inspected: {config_file}"
             ]
-
-        if result.returncode != 0:
-            return [
-                f"Rsyslog forwarding configuration could not be inspected: {config_file}"
-            ]
-
-        content = result.stdout
 
         required_settings = {
             "imfile input": r'module\s*\(\s*load\s*=\s*"imfile"',
