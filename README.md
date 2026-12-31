@@ -80,7 +80,7 @@ flowchart TD
     Q --> R
 
     R --> T["GET Attribution Result"]
-    T --> U["VERIFIED / PARTIAL / UNKNOWN"]
+    T --> U["Processing: COMPLETED / PARTIAL; Attribution: VERIFIED / AMBIGUOUS / UNKNOWN"]
 ```
 
 ## 4. Project Structure
@@ -216,11 +216,21 @@ The investigation workflow consists of:
 9. Generate an attribution result.
 10. Store and retrieve the investigation result through the API.
 
+### Processing Status
+
+- **QUEUED:** The investigation request is waiting to be processed.
+- **RUNNING:** The investigation is in progress.
+- **COMPLETED:** Processing finished without reported limitations.
+- **PARTIAL:** Processing finished with one or more limitations.
+- **FAILED:** Processing failed.
+
 ### Attribution Outcomes
 
 - **VERIFIED:** The configured attribution verification conditions are satisfied.
-- **PARTIAL:** Some investigation information is available, but verification is incomplete.
+- **AMBIGUOUS:** Available evidence supports multiple possible attribution conclusions.
 - **UNKNOWN:** Available evidence is insufficient to establish attribution.
+
+Processing status and attribution outcome are separate fields. A result can have a `PARTIAL` processing status while its attribution outcome is `VERIFIED`, `AMBIGUOUS`, or `UNKNOWN`.
 
 The system is designed to avoid claiming verified attribution when supporting evidence is insufficient.
 
@@ -283,7 +293,7 @@ Windows:
 Latest local test execution:
 
 ```text
-138 passed in 1.32s
+138 passed in 1.16s
 ```
 
 Cross-platform GitHub Actions verification:
@@ -295,13 +305,13 @@ Cross-platform GitHub Actions verification:
 Latest verified GitHub Actions run:
 
 ```text
-52953328733
+52962584833
 ```
 
 Latest verified CI commit:
 
 ```text
-030a42e
+07daa32
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
