@@ -207,3 +207,22 @@ def test_check_log_permissions_detects_world_writable_log(audit_log):
         "writable by group or others" in finding
         for finding in findings
     )
+
+
+def test_check_audit_status_detects_command_failure(monkeypatch):
+    monkeypatch.setenv(
+        "UAS_LINUX_AUDITCTL_PATH",
+        "/custom/sbin/auditctl",
+    )
+
+    with patch(
+        "app.adapters.linux_collector.subprocess.run"
+    ) as run:
+        run.return_value.returncode = 1
+        run.return_value.stdout = ""
+
+        findings = LinuxAuditCollector._check_audit_status()
+
+    assert findings == [
+        "Linux audit subsystem status could not be verified"
+    ]
