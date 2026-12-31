@@ -162,3 +162,36 @@ def test_check_audit_status_uses_configurable_auditctl_path(monkeypatch):
         "/custom/sbin/auditctl",
         "-s",
     ]
+
+
+def test_collect_ignores_malformed_event_ids(audit_log):
+    audit_log.write_text(
+        'type=SYSCALL msg=audit(invalid:100): '
+        'success=yes pid=100 key="uas_live_test"\n'
+        'type=PATH msg=audit(invalid:100): '
+        'name="/tmp/invalid.txt"\n'
+        + make_event(101),
+        encoding="utf-8",
+    )
+
+    records = LinuxAuditCollector().collect()
+
+    assert records
+    assert all("invalid:100" not in line for line in records)
+    assert any("1734000000.123:101" in line for line in records)
+
+def test_collect_ignores_malformed_event_ids(audit_log):
+    audit_log.write_text(
+        'type=SYSCALL msg=audit(invalid:100): '
+        'success=yes pid=100 key="uas_live_test"\n'
+        'type=PATH msg=audit(invalid:100): '
+        'name="/tmp/invalid.txt"\n'
+        + make_event(101),
+        encoding="utf-8",
+    )
+
+    records = LinuxAuditCollector().collect()
+
+    assert records
+    assert all("invalid:100" not in line for line in records)
+    assert any("1734000000.123:101" in line for line in records)

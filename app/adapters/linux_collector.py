@@ -159,12 +159,18 @@ class LinuxAuditCollector:
             return None
 
         def timestamp(event_id):
-            return float(event_id.split(":")[0])
+            try:
+                value = float(event_id.split(":")[0])
+            except (ValueError, IndexError):
+                return None
+
+            return value if value >= 0 else None
 
         watch_events = {
             event_id: lines
             for event_id, lines in events.items()
-            if keys_in(lines) & watch_keys
+            if timestamp(event_id) is not None
+            and keys_in(lines) & watch_keys
             and any("type=PATH" in line for line in lines)
         }
 
@@ -185,6 +191,8 @@ class LinuxAuditCollector:
             watch_times = [timestamp(event_id) for event_id in selected]
 
             for event_id, lines in events.items():
+                if timestamp(event_id) is None:
+                    continue
                 if write_key not in keys_in(lines):
                     continue
                 if pid_in(lines) not in pids:
