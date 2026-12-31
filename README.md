@@ -305,13 +305,13 @@ Cross-platform GitHub Actions verification:
 Latest verified GitHub Actions run:
 
 ```text
-52962584833
+53013907528
 ```
 
 Latest verified CI commit:
 
 ```text
-07daa32
+8413d63
 ```
 
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
