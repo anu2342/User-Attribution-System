@@ -37,3 +37,27 @@ jobs:
 
       - name: Run test suite
         run: pytest -q
+
+  debian-compatibility:
+    name: Debian 12 compatibility
+    runs-on: ubuntu-24.04
+    container:
+      image: node:20-bookworm
+
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y git python3 python3-venv python3-pip auditd audispd-plugins rsyslog openssh-client
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Run test suite
+        run: .venv/bin/pytest -q
