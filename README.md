@@ -34,7 +34,7 @@ The system collects, normalizes, validates, and correlates evidence to generate 
 | Windows Security Logs | Windows evidence collection |
 | Linux Audit Logs | Linux evidence collection |
 
-The current development environment was verified using Python 3.12.10.
+The development environment has been tested with Python 3.11 and Python 3.12.
 
 ## 3. System Architecture
 
@@ -60,8 +60,8 @@ flowchart TD
     E --> F["Background Job Processing"]
 
     F --> G["Evidence Collection"]
-    G --> H["Windows Security Log Component"]
-    G --> I["Linux Audit Log Component"]
+    G --> H["Windows Security Logs"]
+    G --> I["Linux Audit Logs"]
 
     H --> J["OS-Specific Adapters"]
     I --> J
@@ -83,59 +83,20 @@ flowchart TD
     T --> U["VERIFIED / PARTIAL / UNKNOWN"]
 ```
 
-
 ## 4. Project Structure
-
-```text
-UAS_Project/
-â”œâ”€â”€ app/
-â”‚   â”œâ”€â”€ adapters/
-â”‚   â”œâ”€â”€ api/
-â”‚   â”œâ”€â”€ database/
-â”‚   â”œâ”€â”€ evidence/
-â”‚   â”œâ”€â”€ models/
-â”‚   â”œâ”€â”€ security/
-â”‚   â”œâ”€â”€ services/
-â”‚   â”œâ”€â”€ workers/
-â”‚   â””â”€â”€ main.py
-â”œâ”€â”€ docs/
-â”œâ”€â”€ scripts/
-â”œâ”€â”€ tests/
-â”œâ”€â”€ logs/
-â”œâ”€â”€ .env.example
-â”œâ”€â”€ .gitignore
-â”œâ”€â”€ pytest.ini
-â”œâ”€â”€ requirements.txt
-â”œâ”€â”€ sample_request.json
-â”œâ”€â”€ TEST_RESULTS.txt
-â””â”€â”€ README.md
-```
-### Step 5: Start the Applicationpython3 - <<'PY'
-from pathlib import Path
-
-p = Path("README.md")
-s = p.read_text(encoding="utf-8")
-
-start = s.index("## 4. Project Structure")
-end = s.index("### Step 5: Start the Application", start)
-
-new = """## 4. Project Structure
-
-''python3 - <<'PY'
-from pathlib import Path
-
-p = Path("README.md")
-s = p.read_text(encoding="utf-8")
-
-start = s.index("## 4. Project Structure")
-end = s.index("### Step 5: Start the Application", start)
-
-new = """## 4. Project Structure
 
 ```text
 User-Attribution-System/
 ├── app/
 │   ├── adapters/
+│   │   ├── central_linux_collector.py
+│   │   ├── linux_collector.py
+│   │   ├── linux.py
+│   │   ├── usn_collector.py
+│   │   ├── usn_journal.py
+│   │   ├── windows_collector.py
+│   │   ├── windows_collector_worker.py
+│   │   └── windows.py
 │   ├── api/
 │   ├── database/
 │   ├── evidence/
@@ -156,29 +117,52 @@ User-Attribution-System/
 ├── requirements.txt
 ├── sample_request.json
 ├── TEST_RESULTS.txt
-└── README.mdtext
+└── README.md
 ```
 
-**Windows:**
+## 5. Starting the Application
+
+### Windows
+
 For Windows Security log collection, open PowerShell using **Run as administrator** under the authorized project account.
 
 Navigate to the project directory:
 
 ```powershell
-cd C:\Users\anush\OneDrive\Desktop\UAS_Project
+cd C:\Path\To\User-Attribution-System
+```
+
+Activate the virtual environment:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
 ```
 
 Start the application:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-**Linux:**
+### Linux
 
-Run the application using the configured Python virtual environment and the permissions required by the selected audit evidence source.
+Activate the Python virtual environment:
 
-Application URL:
+```bash
+source .venv/bin/activate
+```
+
+Start the application:
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Linux audit collection requires the configured audit evidence sources and appropriate permissions.
+
+### Application URLs
+
+Application:
 
 ```text
 http://127.0.0.1:8000
@@ -203,9 +187,17 @@ API authentication uses the `X-API-Key` request header on protected endpoints.
 
 ### Example Health Checks
 
+Linux:
+
+```bash
+curl http://127.0.0.1:8000/health/live
+curl http://127.0.0.1:8000/health/ready
+```
+
+Windows PowerShell:
+
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/health/live
-
 Invoke-RestMethod http://127.0.0.1:8000/health/ready
 ```
 
@@ -224,71 +216,114 @@ The investigation workflow consists of:
 9. Generate an attribution result.
 10. Store and retrieve the investigation result through the API.
 
-The system supports conservative attribution outcomes:
+### Attribution Outcomes
 
-- **VERIFIED:** Required evidence satisfies the configured verification conditions.
+- **VERIFIED:** The configured attribution verification conditions are satisfied.
 - **PARTIAL:** Some investigation information is available, but verification is incomplete.
 - **UNKNOWN:** Available evidence is insufficient to establish attribution.
 
-The system is designed to avoid claiming verified attribution when the supporting evidence is insufficient.
+The system is designed to avoid claiming verified attribution when supporting evidence is insufficient.
 
 ## 8. Security Features
 
 ### API Authentication
+
 API-key authentication protects relevant API endpoints.
 
 ### Host Authorization
+
 Configured host IDs restrict which hosts are authorized to submit requests.
 
 ### Evidence Integrity
+
 SHA-256 digests are used to detect changes to collected evidence data.
 
 ### Digital Evidence Signing
+
 Ed25519 cryptographic signatures are used to sign and verify evidence manifests.
 
 ### Manifest Persistence
+
 Signed evidence manifests are stored in SQLite and can be reloaded across service instances.
 
 ### Evidence Trust Validation
+
 The validation layer checks evidence provenance, integrity, manifest consistency, signatures, and collector trust conditions.
 
+A valid collector signature establishes the integrity of the signed collector manifest. It does not independently establish the authenticity of the original operating-system audit event.
+
+### Central Linux Audit Comparison
+
+The Linux evidence collection workflow supports comparison of local audit records with corresponding records forwarded to a central audit server.
+
+This comparison can identify missing records and differences in selected event fields. It does not, by itself, prove that the central audit server or its stored logs are immutable.
+
 ### Background Job Recovery
+
 The worker layer tracks attribution jobs and supports recovery of interrupted jobs.
 
 ## 9. Running Automated Tests
 
-Run the complete test suite:
+Activate the virtual environment before running tests.
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+Linux:
+
+```bash
+.venv/bin/pytest -q
 ```
 
-### Latest Verified Test Result
+Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+### Latest Verified Test Results
+
+Latest local test execution:
 
 ```text
 138 passed in 1.32s
 ```
 
+Cross-platform GitHub Actions verification:
+
+- Ubuntu 24.04 / Python 3.11: PASSED
+- Ubuntu 24.04 / Python 3.12: PASSED
+- Debian 12: PASSED
+
+Latest verified GitHub Actions run:
+
+```text
+52953328733
+```
+
+Latest verified CI commit:
+
+```text
+030a42e
+```
+
 The test suite covers evidence adapters, signing, validation, collector trust, investigation, background processing, and integration scenarios.
 
-This result represents the current local automated test suite. It does not establish production readiness or complete real-world operating-system compatibility.
+These results represent automated test execution. They do not establish production readiness or complete real-world operating-system compatibility.
 
-The saved test output is available in `TEST_RESULTS.txt`.
+Detailed test results are available in `TEST_RESULTS.txt`.
 
 ## 10. Current Limitations
 
 - A valid digital signature alone does not prove that the original operating-system event is authentic.
-- Independent Linux collector approval requires an independently verified public-key fingerprint before the collector can be treated as trusted.
-- Production-grade signing-key management requires additional controls.
+- Linux audit event authenticity is not independently established by collector-manifest signing alone.
+- Central audit comparison provides corroboration but does not independently prove central log immutability.
 - A file write-access event does not independently prove that file contents changed.
-- Linux evidence collection has been live-tested on Ubuntu 24.04.5. Persistent audit rules are configured for the tested file path and write syscalls. Audit events are forwarded over TLS to a separate central Linux audit server, and the UAS collector can retrieve central records over SSH. Local records take precedence when the same native audit event is present in both sources. The central server uses protected audit-log storage and daily SHA-256 checkpoints; checkpoint signatures are generated with Ed25519 and independently verified. These controls improve tamper detection and evidence preservation but do not prove the authenticity of every original operating-system event. Linux records therefore remain conservatively marked as not independently integrity-verified. Compatibility across other Linux distributions and environments remains to be validated.
 - Attribution may return `PARTIAL` or `UNKNOWN` when evidence is insufficient or untrusted.
 - Production deployment requires additional security hardening, monitoring, and operational testing.
+- Real-world compatibility must be validated on the intended Windows and Linux environments.
 
 ## 11. Future Enhancements
 
-- Independent collector service deployment.
-- Stronger collector authentication and enrollment.
+- Stronger independent validation of original operating-system evidence.
+- Further improvements to collector authentication and enrollment.
 - Production-grade key storage and rotation.
 - Expanded Linux and Windows integration testing.
 - Improved file-operation and login-session correlation.
@@ -303,12 +338,16 @@ The saved test output is available in `TEST_RESULTS.txt`.
 - Windows and Linux evidence collection components implemented.
 - Evidence signing and manifest persistence implemented.
 - Evidence validation and attribution workflows implemented.
+- Linux central audit event comparison implemented.
 - 138 automated tests passing in the latest local run.
+- Ubuntu and Debian CI verification successful.
 - Security hardening and real-world validation remain ongoing.
 
 ## 13. Repository
 
-GitHub: https://github.com/anu2342/User-Attribution-System
+GitHub:
+
+https://github.com/anu2342/User-Attribution-System
 
 ## Author
 
