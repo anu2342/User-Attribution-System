@@ -245,3 +245,13 @@ def test_check_audit_status_detects_command_timeout(monkeypatch):
     assert findings == [
         "Unable to inspect Linux audit subsystem status"
     ]
+
+
+def test_collect_reads_rotated_audit_logs(audit_log):
+    rotated_log = audit_log.parent / "audit.log.1"
+    rotated_log.write_text(make_event(200), encoding="utf-8")
+
+    records = LinuxAuditCollector().collect()
+
+    assert len(records) == 2
+    assert all("1734000000.123:200" in line for line in records)
