@@ -110,10 +110,56 @@ UAS_Project/
 â”œâ”€â”€ TEST_RESULTS.txt
 â””â”€â”€ README.md
 ```
-### Step 5: Start the Application
+### Step 5: Start the Applicationpython3 - <<'PY'
+from pathlib import Path
+
+p = Path("README.md")
+s = p.read_text(encoding="utf-8")
+
+start = s.index("## 4. Project Structure")
+end = s.index("### Step 5: Start the Application", start)
+
+new = """## 4. Project Structure
+
+''python3 - <<'PY'
+from pathlib import Path
+
+p = Path("README.md")
+s = p.read_text(encoding="utf-8")
+
+start = s.index("## 4. Project Structure")
+end = s.index("### Step 5: Start the Application", start)
+
+new = """## 4. Project Structure
+
+```text
+User-Attribution-System/
+├── app/
+│   ├── adapters/
+│   ├── api/
+│   ├── database/
+│   ├── evidence/
+│   ├── models/
+│   ├── security/
+│   ├── services/
+│   ├── workers/
+│   └── main.py
+├── docs/
+│   └── screenshots/
+├── logs/
+├── scripts/
+├── tests/
+│   └── fixtures/
+├── .env.example
+├── .gitignore
+├── pytest.ini
+├── requirements.txt
+├── sample_request.json
+├── TEST_RESULTS.txt
+└── README.mdtext
+```
 
 **Windows:**
-
 For Windows Security log collection, open PowerShell using **Run as administrator** under the authorized project account.
 
 Navigate to the project directory:
