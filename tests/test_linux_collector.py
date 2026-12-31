@@ -226,3 +226,22 @@ def test_check_audit_status_detects_command_failure(monkeypatch):
     assert findings == [
         "Linux audit subsystem status could not be verified"
     ]
+
+
+def test_check_audit_status_detects_command_timeout(monkeypatch):
+    monkeypatch.setenv(
+        "UAS_LINUX_AUDITCTL_PATH",
+        "/custom/sbin/auditctl",
+    )
+
+    with patch(
+        "app.adapters.linux_collector.subprocess.run",
+        side_effect=__import__(
+            "subprocess"
+        ).TimeoutExpired(cmd="auditctl", timeout=5),
+    ):
+        findings = LinuxAuditCollector._check_audit_status()
+
+    assert findings == [
+        "Unable to inspect Linux audit subsystem status"
+    ]
