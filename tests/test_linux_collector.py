@@ -103,3 +103,62 @@ def test_collect_ignores_write_events_from_other_processes(audit_log):
     records = LinuxAuditCollector().collect()
 
     assert not any("syscall=write" in line for line in records)
+
+
+def test_check_forwarding_uses_configurable_settings(tmp_path, monkeypatch):
+    config = tmp_path / "custom-rsyslog.conf"
+    config.write_text(
+        '''
+module(load="imfile")
+input(type="imfile" File="/custom/audit/events.log")
+action(
+    type="omfwd"
+    target="10.20.30.40"
+    protocol="tcp"
+    StreamDriver="gtls"
+    StreamDriverMode="1"
+    StreamDriverAuthMode="x509/name"
+    StreamDriverPermittedPeers="custom-audit-server"
+)
+''',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("UAS_LINUX_RSYSLOG_CONFIG", str(config))
+    monkeypatch.setenv("UAS_LINUX_AUDIT_LOG", "/custom/audit/events.log")
+    monkeypatch.setenv("UAS_CENTRAL_AUDIT_HOST", "10.20.30.40")
+    monkeypatch.setenv("UAS_CENTRAL_AUDIT_TLS_PEER", "custom-audit-server")
+
+    findings = LinuxAuditCollector._check_forwarding()
+
+    assert findings == []
+
+
+def test_check_audit_status_uses_configurable_auditctl_path(monkeypatch):
+    monkeypatch.setenv(
+        "UAS_LINUX_AUDITCTL_PATH",
+        "/custom/sbin/auditctl",
+    )
+
+    with patch(
+        "app.adapters.linux_collector.subprocess.run"
+    ) as run:
+        run.return_value.returncode = 0
+        run.return_value.stdout = (
+            "enabled 1\n"
+            "failure 1\n"
+            "lost 0\n"
+            "backlog_limit 8192\n"
+            "backlog_wait_time 60000\n"
+            "loginuid_immutable 1 locked\n"
+        )
+
+        findings = LinuxAuditCollector._check_audit_status()
+
+    assert findings == []
+    assert run.call_args.args[0] == [
+        "sudo",
+        "-n",
+        "/custom/sbin/auditctl",
+        "-s",
+    ]

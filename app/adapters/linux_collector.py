@@ -18,7 +18,7 @@ class LinuxAuditCollector:
         findings = []
         try:
             result = subprocess.run(
-                ["sudo", "-n", "/usr/sbin/auditctl", "-s"],
+                ["sudo", "-n", os.getenv("UAS_LINUX_AUDITCTL_PATH", "/usr/sbin/auditctl"), "-s"],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -68,7 +68,7 @@ class LinuxAuditCollector:
 
     @staticmethod
     def _check_forwarding():
-        config_file = Path("/etc/rsyslog.d/10-remote.conf")
+        config_file = Path(os.getenv("UAS_LINUX_RSYSLOG_CONFIG", "/etc/rsyslog.d/10-remote.conf"))
 
         try:
             result = subprocess.run(
@@ -92,14 +92,14 @@ class LinuxAuditCollector:
 
         required_settings = {
             "imfile input": r'module\s*\(\s*load\s*=\s*"imfile"',
-            "local audit log source": r'File\s*=\s*"/var/log/audit/audit\.log"',
+            "local audit log source": rf'File\s*=\s*"{re.escape(os.getenv("UAS_LINUX_AUDIT_LOG", "/var/log/audit/audit.log"))}"',
             "omfwd forwarding action": r'type\s*=\s*"omfwd"',
-            "central audit server": r'target\s*=\s*"192\.168\.56\.109"',
+            "central audit server": rf'target\s*=\s*"{re.escape(os.getenv("UAS_CENTRAL_AUDIT_HOST", "192.168.56.109"))}"',
             "TCP transport": r'protocol\s*=\s*"tcp"',
             "TLS transport": r'StreamDriver\s*=\s*"gtls"',
             "TLS encryption": r'StreamDriverMode\s*=\s*"1"',
             "certificate authentication": r'StreamDriverAuthMode\s*=\s*"x509/name"',
-            "central certificate identity": r'StreamDriverPermittedPeers\s*=\s*"uas-audit-server"',
+            "central certificate identity": rf'StreamDriverPermittedPeers\s*=\s*"{re.escape(os.getenv("UAS_CENTRAL_AUDIT_TLS_PEER", "uas-audit-server"))}"',
         }
 
         findings = []
