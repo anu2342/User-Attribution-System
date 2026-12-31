@@ -255,3 +255,15 @@ def test_collect_reads_rotated_audit_logs(audit_log):
 
     assert len(records) == 2
     assert all("1734000000.123:200" in line for line in records)
+
+
+def test_collect_reports_missing_audit_log(audit_log):
+    collector = LinuxAuditCollector()
+
+    records = collector.collect()
+
+    assert records == []
+    assert any(
+        "audit log source is unavailable" in finding.lower()
+        for finding in collector.integrity_findings
+    )

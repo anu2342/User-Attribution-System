@@ -133,6 +133,11 @@ class LinuxAuditCollector:
             + self._check_forwarding()
         )
 
+        if not files:
+            self.integrity_findings.append(
+                f"Linux audit log source is unavailable: {audit_log}"
+            )
+
         events = {}
 
         for path in files:
