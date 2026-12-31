@@ -50,6 +50,49 @@ class LinuxEvidenceProvider:
             if (record_type := cls._record_type(line)) is not None
         )
 
+    @classmethod
+    def _event_record_signatures(cls, lines):
+        core_fields = {
+            "SYSCALL": (
+                "arch", "syscall", "success", "exit", "ppid", "pid",
+                "auid", "uid", "gid", "euid", "suid", "fsuid",
+                "egid", "sgid", "fsgid", "tty", "ses", "comm",
+                "exe", "subj", "key",
+            ),
+            "PATH": (
+                "item", "name", "inode", "dev", "mode", "ouid",
+                "ogid", "rdev", "nametype",
+            ),
+            "CWD": ("cwd",),
+            "PROCTITLE": ("proctitle",),
+        }
+
+        signatures = Counter()
+
+        for line in lines:
+            record_type = cls._record_type(line)
+            if record_type is None:
+                continue
+
+            type_match = re.search(r"(?:^|\s)type=", line)
+            payload = line[type_match.start():] if type_match else line
+
+            values = []
+            for field in core_fields.get(record_type, ()):
+                match = re.search(
+                    rf'(?:^|\s){re.escape(field)}=("((?:\\.|[^"])*)"|([^\s]+))',
+                    payload,
+                )
+                if match:
+                    value = match.group(2)
+                    if value is None:
+                        value = match.group(3)
+                    values.append((field, value))
+
+            signatures[(record_type, tuple(sorted(values)))] += 1
+
+        return signatures
+
     def _collect_combined_events(self):
         local_lines = self.collector.collect(
             max_events=self.max_events
@@ -107,6 +150,14 @@ class LinuxEvidenceProvider:
                         f"Central audit record-type mismatch for event {event_id}: "
                         f"local={dict(local_counts)}, "
                         f"central={dict(central_counts)}"
+                    )
+                elif (
+                    self._event_record_signatures(local_event_lines)
+                    != self._event_record_signatures(central_event_lines)
+                ):
+                    findings.append(
+                        f"Central audit content mismatch for event {event_id}: "
+                        "local and central core fields differ"
                     )
 
         # Local audit records remain the preferred normalization source.

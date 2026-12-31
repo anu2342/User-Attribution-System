@@ -56,7 +56,7 @@ def find_offset(file_obj, target):
         elif timestamp < target:
             lo = file_obj.tell()
         else:
-            hi = pos
+            hi = mid
 
     return lo
 

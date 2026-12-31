@@ -80,3 +80,33 @@ def test_provider_skips_central_lookup_without_local_events():
     assert combined == []
     assert findings == []
     provider.central_collector.collect_for_event_ids.assert_not_called()
+
+
+def test_provider_reports_central_core_field_mismatch():
+    central_lines = [
+        f"type=SYSCALL msg=audit({EVENT_ID}): success=yes pid=200",
+        f"type=PATH msg=audit({EVENT_ID}): name=/tmp/test.txt",
+    ]
+    provider = make_provider(LOCAL_EVENT, central_lines)
+
+    combined, findings = provider._collect_combined_events()
+
+    assert combined == LOCAL_EVENT
+    assert any("Central audit content mismatch" in item for item in findings)
+
+
+def test_provider_ignores_extra_central_decoded_fields():
+    central_lines = [
+        f"2026-12-31T13:18:17+05:30 host linux-audit: "
+        f"type=SYSCALL msg=audit({EVENT_ID}): success=yes pid=100 "
+        'AUID="abhi" UID="abhi"',
+        f"2026-12-31T13:18:17+05:30 host linux-audit: "
+        f"type=PATH msg=audit({EVENT_ID}): name=/tmp/test.txt "
+        'OUID="abhi" OGID="abhi"',
+    ]
+    provider = make_provider(LOCAL_EVENT, central_lines)
+
+    combined, findings = provider._collect_combined_events()
+
+    assert combined == LOCAL_EVENT
+    assert findings == []
