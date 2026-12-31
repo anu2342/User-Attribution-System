@@ -195,3 +195,15 @@ def test_collect_ignores_malformed_event_ids(audit_log):
     assert records
     assert all("invalid:100" not in line for line in records)
     assert any("1734000000.123:101" in line for line in records)
+
+
+def test_check_log_permissions_detects_world_writable_log(audit_log):
+    audit_log.write_text("audit test\n", encoding="utf-8")
+    audit_log.chmod(0o666)
+
+    findings = LinuxAuditCollector._check_log_permissions([audit_log])
+
+    assert any(
+        "writable by group or others" in finding
+        for finding in findings
+    )
