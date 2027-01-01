@@ -380,6 +380,23 @@ def test_fcntl_setfd_ignores_unsupported_flag_bits():
     assert results[0].file_path == "/tmp/fcntl-invalid-flags.txt"
     assert results[0].object_identity.object_id == "410"
 
+
+def test_fcntl_setfd_failure_preserves_cloexec_state():
+    lines = [
+        'type=SYSCALL msg=audit(1797422580.100:2081): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6012 comm="python"',
+        'type=PATH msg=audit(1797422580.100:2081): item=0 name="/tmp/fcntl-failed-setfd.txt" inode=411 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422580.101:2082): arch=c000003e syscall=72 success=no exit=-22 a0=0x3 a1=0x2 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6012 comm="python"',
+        'type=SYSCALL msg=audit(1797422580.102:2083): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6012 comm="python"',
+        'type=SYSCALL msg=audit(1797422580.103:2084): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=6012 comm="python"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/fcntl-failed-setfd.txt"
+    assert results[0].object_identity.object_id == "411"
+
 def test_fcntl_setfd_ignores_untracked_descriptor():
     lines = [
         'type=SYSCALL msg=audit(1797422575.100:2075): arch=c000003e syscall=72 success=yes exit=0 a0=0x9 a1=0x2 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6010 comm="python"',
