@@ -123,3 +123,29 @@ def test_linux_audit_is_excluded_even_when_trust_flags_are_true():
 
     assert result["attribution_status"] == "UNKNOWN"
     assert result["actor"] is None
+
+
+def test_untrusted_linux_evidence_cannot_supply_login_session():
+    operation = make_trusted_record()
+    operation.session_id = "SESSION-001"
+
+    linux_auth = make_trusted_record(
+        evidence_id="LINUX-AUTH-001",
+    )
+    linux_auth.source = "LINUX_AUDIT"
+    linux_auth.event_type = "LOGON"
+    linux_auth.login_principal_id = "2000"
+    linux_auth.login_username = "admin"
+    linux_auth.session_id = "SESSION-001"
+    linux_auth.session_type = "SSH"
+    linux_auth.independent_source_trusted = False
+
+    result = determine_attribution(
+        [operation, linux_auth],
+        "MODIFIED",
+    )
+
+    assert result["attribution_status"] == "VERIFIED"
+    assert result["actor"]["principal_id"] == "1000"
+    assert result["login_account"] is None
+    assert result["session"] is None
