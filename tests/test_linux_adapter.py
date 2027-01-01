@@ -396,3 +396,30 @@ def test_raw_linux_audit_hex_open_flags_are_parsed_correctly():
     assert modified.username == "abhi"
     assert modified.login_principal_id == "1000"
     assert modified.session_id == "2"
+
+
+def test_execve_closes_tracked_close_on_exec_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797423000.100:7001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_CLOEXEC auid=1000 uid=1000 euid=1000 ses=10 pid=10000 comm="python3"',
+        'type=PATH msg=audit(1797423000.100:7001): item=0 name="/tmp/cloexec.txt" inode=700 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423000.101:7002): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=10000 comm="python3"',
+        'type=SYSCALL msg=audit(1797423000.102:7003): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=10000 comm="new-program"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
+def test_close_range_cloexec_closes_descriptor_after_execve():
+    lines = [
+        'type=SYSCALL msg=audit(1797423100.100:7101): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY auid=1000 uid=1000 euid=1000 ses=10 pid=10001 comm="python3"',
+        'type=PATH msg=audit(1797423100.100:7101): item=0 name="/tmp/close-range-cloexec.txt" inode=701 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423100.101:7102): arch=c000003e syscall=436 success=yes exit=0 a0=0x3 a1=0x3 a2=0x4 auid=1000 uid=1000 euid=1000 ses=10 pid=10001 comm="python3"',
+        'type=SYSCALL msg=audit(1797423100.102:7103): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=10001 comm="python3"',
+        'type=SYSCALL msg=audit(1797423100.103:7104): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=10001 comm="new-program"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []

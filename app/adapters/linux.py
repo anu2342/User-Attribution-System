@@ -83,6 +83,24 @@ class LinuxAuditAdapter:
             return None
 
     @staticmethod
+    def _has_close_on_exec(syscall: dict) -> bool:
+        """Check whether O_CLOEXEC was requested."""
+        number = syscall.get("syscall")
+        flags_value = (
+            syscall.get("a2") if number == "257"
+            else syscall.get("a1")
+        )
+
+        if not flags_value:
+            return False
+
+        if "O_CLOEXEC" in flags_value:
+            return True
+
+        flags = LinuxAuditAdapter._audit_arg_number(flags_value)
+        return flags is not None and bool(flags & 0x80000)
+
+    @staticmethod
     def _is_writable_open(syscall: dict) -> bool:
         number = syscall.get("syscall")
 
@@ -389,12 +407,38 @@ class LinuxAuditAdapter:
                         fd_tables[pid] = new_table
                         table_id = new_table
 
-                    # CLOEXEC marks descriptors; it does not close them yet.
-                    if not (flags & 4):
-                        for key in list(open_files):
-                            owner_table, fd = key
-                            if owner_table == table_id and first_fd <= fd <= last_fd:
+                    # CLOSE_RANGE_CLOEXEC marks descriptors for exec cleanup.
+                    for key in list(open_files):
+                        owner_table, fd = key
+                        if owner_table == table_id and first_fd <= fd <= last_fd:
+                            if flags & 4:
+                                open_files[key]["close_on_exec"] = True
+                            else:
                                 open_files.pop(key, None)
+
+            # execve / execveat: unshare FD table and close CLOEXEC descriptors.
+            elif number in ("59", "322"):
+                current_table = get_fd_table_id(pid)
+                exec_table = f"{pid}:exec:{event_id}"
+
+                copied_files = [
+                    (fd, opened_file.copy())
+                    for (owner_table, fd), opened_file in open_files.items()
+                    if owner_table == current_table
+                ]
+
+                for fd, opened_file in copied_files:
+                    open_files[(exec_table, fd)] = opened_file
+
+                fd_tables[pid] = exec_table
+
+                for key in list(open_files):
+                    owner_table, fd = key
+                    if (
+                        owner_table == exec_table
+                        and open_files[key].get("close_on_exec", False)
+                    ):
+                        open_files.pop(key, None)
 
             # x86_64 open and openat.
             if number in ("2", "257"):
@@ -411,6 +455,7 @@ class LinuxAuditAdapter:
                     "device": path_record.get("dev"),
                     "inode": path_record.get("inode"),
                     "raw_lines": raw_lines.copy(),
+                    "close_on_exec": self._has_close_on_exec(syscall),
                 }
 
                 if (
