@@ -363,6 +363,17 @@ def test_fcntl_setfd_clears_cloexec_flag():
     assert results[0].object_identity.object_id == "407"
 
 
+def test_fcntl_setfd_ignores_untracked_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797422575.100:2075): arch=c000003e syscall=72 success=yes exit=0 a0=0x9 a1=0x2 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6010 comm="python"',
+        'type=SYSCALL msg=audit(1797422575.101:2076): arch=c000003e syscall=1 success=yes exit=12 a0=0x9 auid=1000 uid=1000 euid=1000 ses=10 pid=6010 comm="python"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
 def test_fcntl_getfd_preserves_cloexec_state():
     lines = [
         'type=SYSCALL msg=audit(1797422580.100:2081): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x80001 auid=1000 uid=1000 euid=1000 ses=10 pid=6008 comm="python"',
