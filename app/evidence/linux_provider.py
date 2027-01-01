@@ -55,6 +55,7 @@ class LinuxEvidenceProvider:
         core_fields = {
             "SYSCALL": (
                 "arch", "syscall", "success", "exit", "ppid", "pid",
+                "a0", "a1", "a2", "a3", "items",
                 "auid", "uid", "gid", "euid", "suid", "fsuid",
                 "egid", "sgid", "fsgid", "tty", "ses", "comm",
                 "exe", "subj", "key",

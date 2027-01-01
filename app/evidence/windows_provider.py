@@ -1,5 +1,7 @@
 
 import json
+import hashlib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from app.adapters.windows import WindowsSecurityAdapter
@@ -36,6 +38,131 @@ class WindowsEvidenceProvider:
         )
 
         self._records = None
+
+    @staticmethod
+    def _bind_xml_fields(event):
+        raw = event.get("raw_xml")
+        if not isinstance(raw, str) or not raw:
+            raise ValueError("Original Windows XML is missing")
+
+        root = ET.fromstring(raw)
+        for element in root.iter():
+            element.tag = element.tag.rsplit("}", 1)[-1]
+
+        system = root.find("System")
+        if system is None:
+            raise ValueError("Windows XML System section is missing")
+
+        data = {}
+        for item in root.findall("EventData/Data"):
+            name = item.get("Name")
+            if name in data:
+                raise ValueError("Duplicate Windows XML field")
+            data[name] = item.text
+
+        result = {
+            key: event.get(key)
+            for key in (
+                "raw_xml", "collector_manifest",
+                "collector_signature", "collector_algorithm",
+                "collector_id", "collection_key_id",
+            )
+        }
+
+        result.update({
+            "event_id": system.findtext("EventID"),
+            "record_id": system.findtext("EventRecordID"),
+            "computer": system.findtext("Computer"),
+            "channel": system.findtext("Channel"),
+            "event_version": system.findtext("Version"),
+        })
+
+        created = system.find("TimeCreated")
+        provider = system.find("Provider")
+
+        result["timestamp"] = (
+            created.get("SystemTime") if created is not None else None
+        )
+        result["provider_name"] = (
+            provider.get("Name") if provider is not None else None
+        )
+
+        if (
+            not result["record_id"]
+            or not result["timestamp"]
+            or result["channel"] != "Security"
+            or result["provider_name"]
+                != "Microsoft-Windows-Security-Auditing"
+        ):
+            raise ValueError("Invalid Windows Security XML identity")
+
+        fields = {
+            "subject_sid": "SubjectUserSid",
+            "subject_username": "SubjectUserName",
+            "subject_domain": "SubjectDomainName",
+            "subject_logon_id": "SubjectLogonId",
+            "object_name": "ObjectName",
+            "object_type": "ObjectType",
+            "access_mask": "AccessMask",
+            "handle_id": "HandleId",
+            "process_id": "ProcessId",
+            "process_name": "ProcessName",
+            "target_sid": "TargetUserSid",
+            "target_username": "TargetUserName",
+            "target_domain": "TargetDomainName",
+            "target_logon_id": "TargetLogonId",
+            "logon_type": "LogonType",
+        }
+
+        for key, name in fields.items():
+            result[key] = data.get(name)
+
+        return result
+
+    def _verify_original_event(self, event, signed_manifests):
+        if self.security_service is None:
+            raise RuntimeError(
+                "Independent collector verification is not configured"
+            )
+
+        evidence_id = f"WIN-{event['record_id']}"
+        signed = signed_manifests.get(evidence_id)
+
+        if signed is None:
+            raise ValueError("Original event signed manifest is missing")
+
+        digest = hashlib.sha256(
+            event["raw_xml"].encode("utf-8")
+        ).hexdigest()
+
+        expected = {
+            "evidence_id": evidence_id,
+            "source": "WINDOWS_SECURITY",
+            "native_record_id": str(event["record_id"]),
+            "host_id": self.host_id,
+            "digest": digest,
+            "timestamp": self.adapter._parse_time(
+                event["timestamp"]
+            ).isoformat(),
+            "collector_id": event["collector_id"],
+        }
+
+        for field, value in expected.items():
+            if signed.manifest.get(field) != value:
+                raise ValueError(
+                    f"Original event manifest mismatch: {field}"
+                )
+
+        trust = self.security_service.collector_registry.verify_collector(
+            collector_id=event["collector_id"],
+            host_id=self.host_id,
+            signed_manifest=signed,
+        )
+
+        if not trust.trusted:
+            raise ValueError(
+                "Original Windows event signature is not trusted"
+            )
 
     def _load_records(self):
         if self._records is not None:
@@ -110,6 +237,13 @@ class WindowsEvidenceProvider:
             )
 
         try:
+            events = [
+                self._bind_xml_fields(event)
+                for event in events
+            ]
+            for event in events:
+                self._verify_original_event(event, signed_manifests)
+
             records = self.adapter.normalize(events)
         except Exception as exc:
             logger.exception(

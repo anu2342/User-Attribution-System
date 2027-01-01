@@ -20,6 +20,73 @@ class WindowsSecurityAdapter:
         self.collector_id = collector_id
         self.collection_key_id = collection_key_id
 
+    def _match_deletion(self, deletion, file_events):
+        fields = (
+            "subject_sid",
+            "subject_logon_id",
+            "process_id",
+            "handle_id",
+            "computer",
+        )
+
+        def identity(event):
+            return tuple(
+                str(event.get(field) or "").strip().casefold()
+                for field in fields
+            )
+
+        expected = identity(deletion)
+
+        if not all(expected):
+            return None
+
+        if expected[1] in ("0", "0x0") or expected[3] in ("0", "0x0"):
+            return None
+
+        deletion_time = self._parse_time(deletion["timestamp"])
+        candidates = []
+
+        for event in file_events:
+            if identity(event) != expected:
+                continue
+
+            event_time = self._parse_time(event["timestamp"])
+            delay = (deletion_time - event_time).total_seconds()
+
+            if not 0 <= delay <= 30:
+                continue
+
+            try:
+                if int(event["record_id"]) >= int(deletion["record_id"]):
+                    continue
+                mask = int(str(event.get("access_mask")), 0)
+            except (KeyError, ValueError, TypeError):
+                continue
+
+            if not mask & 0x10000:
+                continue
+
+            if not event.get("object_name"):
+                continue
+
+            if str(event.get("object_type")).casefold() != "file":
+                continue
+
+            candidates.append(event)
+
+        paths = {
+            event["object_name"].casefold()
+            for event in candidates
+        }
+
+        if len(paths) != 1:
+            return None
+
+        return max(
+            candidates,
+            key=lambda event: int(event["record_id"]),
+        )
+
     def normalize(self, events: list[dict]):
 
         file_events = []
@@ -176,6 +243,30 @@ class WindowsSecurityAdapter:
                 )
 
             results.append(record)
+
+        for deletion in events:
+            if str(deletion.get("event_id")) != "4660":
+                continue
+
+            matched = self._match_deletion(deletion, file_events)
+
+            if matched is None:
+                continue
+
+            for record in results:
+                if record.native_record_id != str(matched["record_id"]):
+                    continue
+
+                record.event_type = "DELETED"
+                record.operation_successful = False
+                record.correlation_id = (
+                    f"WIN-{deletion['record_id']}"
+                )
+                record.coverage_gaps.append(
+                    "Windows deletion correlation observed; "
+                    "verified boot identity and supporting evidence "
+                    "binding are required before actor verification"
+                )
 
         return results
 

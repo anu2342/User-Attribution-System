@@ -212,3 +212,46 @@ async def test_rename_investigation_rejects_wrong_source_path_with_same_identity
     assert result["evidence_count"] == 0
     assert result["attribution_status"] == "UNKNOWN"
     assert result["actor"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_identity", [False, True])
+async def test_write_access_rejects_unrelated_evidence(use_identity):
+    evidence = create_sample_evidence()[0]
+    evidence.event_type = "WRITE_ACCESS"
+    evidence.file_path = "/tmp/unrelated.txt"
+    evidence.object_identity = ObjectIdentity(
+        volume_id="08:02",
+        object_id="999",
+    )
+
+    class UnscopedProvider(FixtureEvidenceProvider):
+        async def query(self, *args, **kwargs):
+            return [self.record]
+
+    request = UserAttributionRequest(
+        schema_version="1.0",
+        event_id="EVENT-WRITE-SCOPE",
+        host_id=evidence.host_id,
+        os=OperatingSystem.LINUX,
+        detected_at=evidence.timestamp,
+        event_type=EventType.MODIFIED,
+        file_path="/tmp/target.txt",
+        previous_path=None,
+        file_identity={
+            "volume_id": "08:02",
+            "object_id": "100",
+        } if use_identity else None,
+        change_window=None,
+        evidence_refs=[],
+        process_attribution_id=None,
+    )
+
+    result = await investigate_event(
+        request, UnscopedProvider(evidence)
+    )
+
+    assert result["evidence_count"] == 0
+    assert evidence.evidence_id not in result["evidence_ids"]
+    assert result["attribution_status"] == "UNKNOWN"
+    assert result["actor"] is None

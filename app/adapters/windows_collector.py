@@ -44,11 +44,13 @@ function Convert-SecurityEvent($event) {
         raw_xml = $event.ToXml()
     }
 
-    if ($eventId -eq "4663") {
+    if ($eventId -in @("4663", "4660")) {
         $record.subject_sid = $data.SubjectUserSid
         $record.subject_username = $data.SubjectUserName
         $record.subject_domain = $data.SubjectDomainName
         $record.subject_logon_id = $data.SubjectLogonId
+        $record.handle_id = $data.HandleId
+        $record.object_type = $data.ObjectType
         $record.object_name = $data.ObjectName
         $record.access_mask = $data.AccessMask
         $record.process_id = $data.ProcessId
@@ -73,7 +75,7 @@ try {
     $fileEvents = @(
         Get-WinEvent -FilterHashtable @{
             LogName = 'Security'
-            Id = 4663
+            Id = @(4663, 4660)
         } -MaxEvents MAX_EVENTS -ErrorAction Stop
     )
 

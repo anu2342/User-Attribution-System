@@ -13,6 +13,39 @@ class USNJournalParser:
         "Data truncation",
     }
 
+    OPERATION_REASONS = {
+        "CREATED": {"file create"},
+        "DELETED": {"file delete"},
+        "MODIFIED": {
+            "data extend",
+            "data overwrite",
+            "data truncation",
+        },
+        "METADATA_CHANGED": {
+            "basic info change",
+            "security change",
+            "ea change",
+            "reparse point change",
+            "compression change",
+            "encryption change",
+        },
+        "RENAME_OLD_NAME": {"rename old name"},
+        "RENAME_NEW_NAME": {"rename new name"},
+    }
+
+    @classmethod
+    def classify_reasons(cls, reasons):
+        normalized = {
+            reason.strip().casefold()
+            for reason in reasons
+        }
+
+        return [
+            operation
+            for operation, supported in cls.OPERATION_REASONS.items()
+            if normalized.intersection(supported)
+        ]
+
     @classmethod
     def parse_file(cls, csv_path: str, target_filename: str):
         path = Path(csv_path)
@@ -47,9 +80,9 @@ class USNJournalParser:
                     for item in reason_description.split("|")
                 }
 
-                if not reasons.intersection(
-                    cls.DATA_CHANGE_REASONS
-                ):
+                operations = cls.classify_reasons(reasons)
+
+                if not operations:
                     continue
 
                 try:
@@ -73,8 +106,43 @@ class USNJournalParser:
                     "digest": hashlib.sha256(
                         raw_record.encode("utf-8")
                     ).hexdigest(),
+                    "operation_types": operations,
                     "operation_confirmed": True,
                     "actor_identity": None,
                 })
 
         return records
+
+
+    @classmethod
+    def validate_signed_fields(cls, item):
+        row = item["raw_event_data"].split(",")
+
+        if len(row) < 6:
+            raise ValueError("Invalid signed USN row")
+
+        if str(item["usn"]) != row[0]:
+            raise ValueError("USN record ID mismatch")
+
+        if item["filename"] != row[1]:
+            raise ValueError("USN filename mismatch")
+
+        if item["reason_code"] != row[3]:
+            raise ValueError("USN reason code mismatch")
+
+        if item["reason"] != row[4]:
+            raise ValueError("USN reason mismatch")
+
+        timestamp = datetime.fromisoformat(item["timestamp"])
+
+        if timestamp.tzinfo is None:
+            raise ValueError("USN timestamp timezone missing")
+
+        original_time = datetime.strptime(
+            row[5], "%d-%m-%Y %H:%M:%S"
+        )
+
+        if timestamp.replace(tzinfo=None) != original_time:
+            raise ValueError("USN timestamp mismatch")
+
+        return cls.classify_reasons(row[4].split("|"))

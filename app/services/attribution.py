@@ -297,6 +297,9 @@ def determine_attribution(
             and record.login_username is not None
             and record.session_id is not None
             and record.host_id == operation_record.host_id
+            and operation_record.boot_id is not None
+            and record.boot_id == operation_record.boot_id
+            and record.timestamp <= operation_record.timestamp
             and is_trusted_evidence(record)
         )
     ]
@@ -314,7 +317,8 @@ def determine_attribution(
     limitations = list(operation_record.coverage_gaps or [])
 
     if (
-        operation_record.login_principal_id is not None
+        operation_record.boot_id is not None
+        and operation_record.login_principal_id is not None
         and operation_record.login_username is not None
         and operation_record.session_id is not None
     ):
@@ -342,6 +346,18 @@ def determine_attribution(
             "session_type": auth_record.session_type,
             "evidence_ids": [auth_record.evidence_id],
         }
+
+    if login_account is not None:
+        conflicting = any(
+            record.login_principal_id != login_account["principal_id"]
+            for record in correlated_auth
+        )
+        if conflicting:
+            login_account = None
+            session = None
+            limitations.append(
+                "Conflicting login identities prevent session verification."
+            )
 
     if login_account is None:
         limitations.append(

@@ -347,6 +347,27 @@ class LinuxAuditAdapter:
                             operation,
                         )
                     )
+                elif (
+                    syscall.get("arch") == "c000003e"
+                    and number in (
+                        "90", "92", "94", "132",
+                        "188", "189", "197", "198",
+                        "235", "260", "268", "280",
+                    )
+                    and nametype == "NORMAL"
+                    and path_record.get("name") not in (None, "", "(null)")
+                ):
+                    # Successful x86_64 path-based metadata operations.
+                    results.append(
+                        self._make_record(
+                            event_id,
+                            raw_lines,
+                            syscall,
+                            path_record,
+                            "METADATA_CHANGED",
+                        )
+                    )
+
                 elif number == "76":
                     # truncate(path, length) modifies the named file.
                     results.append(
@@ -571,6 +592,31 @@ class LinuxAuditAdapter:
                     open_files[(table_id, new_fd)] = duplicated_file
 
             # x86_64 ftruncate: modify a file through a tracked descriptor.
+            elif (
+                syscall.get("arch") == "c000003e"
+                and number in ("91", "93", "190", "199")
+            ):
+                fd = self._audit_arg_number(syscall.get("a0"))
+                opened_file = open_files.get(
+                    (get_fd_table_id(pid), fd)
+                )
+
+                if not opened_file or not opened_file["file_path"]:
+                    continue
+
+                results.append(
+                    self._make_record(
+                        event_id,
+                        opened_file["raw_lines"] + raw_lines,
+                        syscall,
+                        None,
+                        "METADATA_CHANGED",
+                        file_path=opened_file["file_path"],
+                        device=opened_file["device"],
+                        inode=opened_file["inode"],
+                    )
+                )
+
             elif number in ("77", "285"):
                 fd = self._audit_arg_number(syscall.get("a0"))
 

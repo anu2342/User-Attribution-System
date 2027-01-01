@@ -148,3 +148,56 @@ def recover_interrupted_jobs(db_path=DATABASE_PATH):
         """, (now,))
 
         return cursor.rowcount
+
+
+class DuplicateEventConflict(Exception):
+    pass
+
+
+def create_or_get_job(
+    attribution_id, request_data, db_path=DATABASE_PATH
+):
+    now = datetime.now(timezone.utc).isoformat()
+
+    with get_connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+
+        rows = connection.execute("""
+            SELECT attribution_id, status, request_json
+            FROM attribution_jobs
+            WHERE json_extract(request_json, '$.host_id') = ?
+              AND json_extract(request_json, '$.event_id') = ?
+        """, (
+            request_data["host_id"],
+            request_data["event_id"],
+        )).fetchall()
+
+        if rows:
+            if len(rows) != 1:
+                raise DuplicateEventConflict(
+                    "Multiple existing jobs for this host and event"
+                )
+
+            row = rows[0]
+
+            if json.loads(row["request_json"]) != request_data:
+                raise DuplicateEventConflict(
+                    "Event ID already exists with a different request"
+                )
+
+            return row["attribution_id"], row["status"], False
+
+        connection.execute("""
+            INSERT INTO attribution_jobs (
+                attribution_id, status, request_json,
+                result_json, error_message, created_at, updated_at
+            )
+            VALUES (?, 'QUEUED', ?, NULL, NULL, ?, ?)
+        """, (
+            attribution_id,
+            json.dumps(request_data),
+            now,
+            now,
+        ))
+
+        return attribution_id, "QUEUED", True

@@ -17,7 +17,8 @@ from app.models.response import (
 )
 from app.database.jobs import (
     initialize_database,
-    create_job,
+    create_or_get_job,
+    DuplicateEventConflict,
     get_job,
 )
 from app.workers.worker import run_job
@@ -50,10 +51,23 @@ async def create_user_attribution(
     attribution_id = str(uuid4())
     request_data = request.model_dump(mode="json")
 
-    create_job(
-        attribution_id,
-        request_data,
-    )
+    try:
+        attribution_id, status, created = create_or_get_job(
+            attribution_id,
+            request_data,
+        )
+    except DuplicateEventConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    if not created:
+        return {
+            "attribution_id": attribution_id,
+            "status": ProcessingStatus(status),
+            "message": "Existing attribution job returned.",
+        }
 
     logger.info(
         "Attribution job created",

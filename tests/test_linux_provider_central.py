@@ -110,3 +110,21 @@ def test_provider_ignores_extra_central_decoded_fields():
 
     assert combined == LOCAL_EVENT
     assert findings == []
+
+
+def test_provider_detects_syscall_argument_mismatch():
+    local = [
+        f"type=SYSCALL msg=audit({EVENT_ID}): "
+        "syscall=1 success=yes pid=100 a0=3 a1=1000 a2=10"
+    ]
+    central = [
+        f"type=SYSCALL msg=audit({EVENT_ID}): "
+        "syscall=1 success=yes pid=100 a0=4 a1=1000 a2=10"
+    ]
+
+    provider = make_provider(local, central)
+    combined, findings = provider._collect_combined_events()
+
+    assert combined == local
+    assert any("Central audit content mismatch" in item
+               for item in findings)
