@@ -111,11 +111,13 @@ def test_unvalidated_windows_evidence_is_not_trusted():
     assert result["actor"] is None
 
 
-def test_linux_audit_evidence_is_not_independently_trusted():
+def test_linux_audit_is_excluded_even_when_trust_flags_are_true():
     record = make_trusted_record()
     record.source = "LINUX_AUDIT"
     record.provenance = "Parsed Linux Audit log"
-    record.independent_source_trusted = False
+    record.integrity_verified = True
+    record.independent_source_trusted = True
+    record.operation_successful = True
 
     result = determine_attribution([record], "MODIFIED")
 
