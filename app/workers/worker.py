@@ -1,5 +1,8 @@
 
 import sys
+import asyncio
+
+JOB_TIMEOUT_SECONDS = 300
 
 from app.models.request import (
     UserAttributionRequest,
@@ -102,10 +105,13 @@ async def process_attribution_job(attribution_id, request_data):
             security_service,
         )
 
-        investigation_result = await investigate_event(
-            request,
-            evidence_provider,
-            security_service,
+        investigation_result = await asyncio.wait_for(
+            investigate_event(
+                request,
+                evidence_provider,
+                security_service,
+            ),
+            timeout=JOB_TIMEOUT_SECONDS,
         )
 
         result = map_investigation_result(
@@ -129,6 +135,17 @@ async def process_attribution_job(attribution_id, request_data):
                 "status": result.status.value,
                 "attribution_status": result.attribution_status.value,
             },
+        )
+
+    except asyncio.TimeoutError:
+        update_job(
+            attribution_id,
+            "FAILED",
+            error_message="Attribution investigation timed out.",
+        )
+        logger.warning(
+            "Attribution investigation timed out",
+            extra={"attribution_id": attribution_id},
         )
 
     except Exception:

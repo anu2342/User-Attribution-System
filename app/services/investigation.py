@@ -133,7 +133,7 @@ def load_usn_evidence(
                 collector_signature=signature,
                 collector_algorithm=algorithm,
                 raw_event_data=item["raw_event_data"],
-                file_path=request.file_path,
+                file_path=None,
                 event_type=None,
                 operation_successful=False,
                 principal_id=None,
@@ -164,7 +164,7 @@ def load_usn_evidence(
                 validation.reasons,
             )
 
-            if not validation.valid:
+            if not validation.valid or not validation.independent_source_trusted:
                 limitations.append(
                     f"USN evidence {evidence_id} failed validation: "
                     + "; ".join(validation.reasons)
@@ -212,6 +212,12 @@ async def investigate_event(
         )
     else:
         validator = EvidenceValidator()
+
+    if request.process_attribution_id is not None:
+        limitations.append(
+            "PAS reference was supplied but could not be independently "
+            "resolved and bound to the requested host and event."
+        )
 
     detected_at = request.detected_at
 
@@ -366,7 +372,12 @@ async def investigate_event(
                 continue
 
             if not record.operation_successful:
-                continue
+                if not (
+                    record.source == "WINDOWS_SECURITY"
+                    and record.event_type == "DELETED"
+                    and record.correlation_id
+                ):
+                    continue
 
             if request.event_type.value == "RENAMED":
                 if record.file_path != request.file_path:

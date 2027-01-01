@@ -65,6 +65,8 @@ class ChangeWindow(StrictModel):
     def validate_window(self):
         if self.start_at > self.end_at:
             raise ValueError("start_at cannot be after end_at")
+        if (self.end_at - self.start_at).total_seconds() > 3600:
+            raise ValueError("Investigation window cannot exceed one hour")
         return self
 
 
@@ -79,7 +81,7 @@ class UserAttributionRequest(StrictModel):
     previous_path: Optional[str]
     file_identity: Optional[FileIdentity]
     change_window: Optional[ChangeWindow]
-    evidence_refs: list[EvidenceReference]
+    evidence_refs: list[EvidenceReference] = Field(max_length=100)
     process_attribution_id: Optional[str]
 
     @field_validator("schema_version")
