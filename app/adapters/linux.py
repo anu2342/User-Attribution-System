@@ -517,6 +517,7 @@ class LinuxAuditAdapter:
                     duplicated_file["raw_lines"] = (
                         source_file["raw_lines"] + raw_lines
                     )
+                    duplicated_file["close_on_exec"] = command == 1030
                     open_files[(get_fd_table_id(pid), new_fd)] = duplicated_file
 
             # x86_64 write, pwrite64, and writev.
