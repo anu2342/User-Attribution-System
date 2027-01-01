@@ -248,3 +248,131 @@ def test_rename_over_existing_destination_matches_source_inode():
     assert record.principal_id == "1000"
     assert record.login_principal_id == "1000"
     assert record.session_id == "2"
+
+
+def test_dup2_tracks_duplicated_file_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797422500.100:2001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=6000 comm="bash"',
+        'type=PATH msg=audit(1797422500.100:2001): item=0 name="/tmp/dup2.txt" inode=400 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422500.101:2002): arch=c000003e syscall=33 success=yes exit=1 a0=0x3 a1=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6000 comm="bash"',
+        'type=SYSCALL msg=audit(1797422500.102:2003): arch=c000003e syscall=1 success=yes exit=12 a0=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6000 comm="bash"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/dup2.txt"
+    assert results[0].object_identity.object_id == "400"
+
+
+def test_dup3_tracks_duplicated_file_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797422510.100:2011): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=6001 comm="python"',
+        'type=PATH msg=audit(1797422510.100:2011): item=0 name="/tmp/dup3.txt" inode=401 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422510.101:2012): arch=c000003e syscall=292 success=yes exit=4 a0=0x3 a1=0x4 a2=0 auid=1000 uid=1000 euid=1000 ses=10 pid=6001 comm="python"',
+        'type=SYSCALL msg=audit(1797422510.102:2013): arch=c000003e syscall=1 success=yes exit=15 a0=0x4 auid=1000 uid=1000 euid=1000 ses=10 pid=6001 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/dup3.txt"
+    assert results[0].object_identity.object_id == "401"
+
+
+def test_fcntl_dupfd_tracks_duplicated_file_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797422520.100:2021): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=6002 comm="python"',
+        'type=PATH msg=audit(1797422520.100:2021): item=0 name="/tmp/fcntl.txt" inode=402 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422520.101:2022): arch=c000003e syscall=72 success=yes exit=5 a0=0x3 a1=0 auid=1000 uid=1000 euid=1000 ses=10 pid=6002 comm="python"',
+        'type=SYSCALL msg=audit(1797422520.102:2023): arch=c000003e syscall=1 success=yes exit=18 a0=0x5 auid=1000 uid=1000 euid=1000 ses=10 pid=6002 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/fcntl.txt"
+    assert results[0].object_identity.object_id == "402"
+
+
+def test_fork_inherits_tracked_file_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797422600.100:3001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=7000 comm="python3"',
+        'type=PATH msg=audit(1797422600.100:3001): item=0 name="/tmp/fork.txt" inode=500 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422600.101:3002): arch=c000003e syscall=56 success=yes exit=7001 a0=0x1200011 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=7000 comm="python3"',
+        'type=SYSCALL msg=audit(1797422600.102:3003): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=7001 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/fork.txt"
+    assert results[0].object_identity.object_id == "500"
+
+
+def test_close_range_removes_tracked_file_descriptors():
+    lines = [
+        'type=SYSCALL msg=audit(1797422700.100:4001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=8000 comm="python3"',
+        'type=PATH msg=audit(1797422700.100:4001): item=0 name="/tmp/close-range.txt" inode=600 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422700.101:4002): arch=c000003e syscall=436 success=yes exit=0 a0=0x3 a1=0xffffffff a2=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=8000 comm="python3"',
+        'type=SYSCALL msg=audit(1797422700.102:4003): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=8000 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
+def test_pwritev_tracks_file_descriptor_write():
+    lines = [
+        'type=SYSCALL msg=audit(1797422800.100:5001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9000 comm="python3"',
+        'type=PATH msg=audit(1797422800.100:5001): item=0 name="/tmp/pwritev.txt" inode=700 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422800.101:5002): arch=c000003e syscall=296 success=yes exit=24 a0=0x3 a1=0x1234 a2=0x2 auid=1000 uid=1000 euid=1000 ses=10 pid=9000 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/pwritev.txt"
+    assert results[0].object_identity.object_id == "700"
+
+
+def test_clone_with_clone_files_does_not_copy_descriptor_table():
+    lines = [
+        'type=SYSCALL msg=audit(1797422900.100:6001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9100 comm="python3"',
+        'type=PATH msg=audit(1797422900.100:6001): item=0 name="/tmp/shared-fd.txt" inode=800 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422900.101:6002): arch=c000003e syscall=56 success=yes exit=9101 a0=0x1200411 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9100 comm="python3"',
+        'type=SYSCALL msg=audit(1797422900.102:6003): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9101 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
+def test_raw_linux_audit_hex_open_flags_are_parsed_correctly():
+    lines = [
+        'type=SYSCALL msg=audit(1798796700.099:992713): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7fe7f9ba8820 a2=80241 a3=1b4 items=2 ppid=3288 pid=3968 auid=1000 uid=1000 euid=1000 ses=2 comm="python3"',
+        'type=PATH msg=audit(1798796700.099:992713): item=0 name="/tmp/uas_live_test/" inode=2883607 dev=08:02 nametype=PARENT',
+        'type=PATH msg=audit(1798796700.099:992713): item=1 name="/tmp/uas_live_test/uas_immediate_test.txt" inode=2883720 dev=08:02 nametype=CREATE',
+        'type=SYSCALL msg=audit(1798796700.101:992714): arch=c000003e syscall=1 success=yes exit=25 a0=3 a1=7fe7f9a27d10 a2=19 a3=7fe7fa21aa40 ppid=3288 pid=3968 auid=1000 uid=1000 euid=1000 ses=2 comm="python3"',
+    ]
+
+    adapter = LinuxAuditAdapter(
+        host_id="LIVE-LINUX-TEST",
+        uid_resolver=lambda uid: "abhi" if uid == "1000" else None,
+    )
+
+    results = adapter.normalize(lines)
+
+    assert len(results) == 2
+    assert [record.event_type for record in results] == [
+        "CREATED",
+        "MODIFIED",
+    ]
+
+    modified = results[1]
+    assert modified.file_path == "/tmp/uas_live_test/uas_immediate_test.txt"
+    assert modified.process_id == "3968"
+    assert modified.username == "abhi"
+    assert modified.login_principal_id == "1000"
+    assert modified.session_id == "2"

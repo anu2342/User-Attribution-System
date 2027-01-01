@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from app.evidence.fixtures import create_sample_evidence
@@ -12,15 +11,15 @@ def make_trusted_record(
     username="testuser",
     event_type="MODIFIED",
 ):
-    return NormalizedEvidenceRecord(
+    record = NormalizedEvidenceRecord(
         evidence_id=evidence_id,
-        source="LINUX_AUDIT",
+        source="WINDOWS_SECURITY",
         native_record_id="NATIVE-001",
         timestamp=datetime.now(timezone.utc),
         host_id="HOST-001",
         boot_id="BOOT-001",
         digest=None,
-        provenance="Verified operating system audit record",
+        provenance="Verified operating system security record",
         integrity_verified=True,
         file_path="/tmp/test.txt",
         event_type=event_type,
@@ -30,6 +29,8 @@ def make_trusted_record(
         account_type="HUMAN_ACCOUNT",
         coverage_gaps=[],
     )
+    record.independent_source_trusted = True
+    return record
 
 
 def test_no_matching_successful_operation():
@@ -96,12 +97,25 @@ def test_missing_actor_identity_is_unknown():
 
     assert result["attribution_status"] == "UNKNOWN"
     assert result["actor"] is None
+
+
 def test_unvalidated_windows_evidence_is_not_trusted():
     record = make_trusted_record()
-
-    record.source = "WINDOWS_SECURITY"
     record.provenance = "Parsed Windows Security Event"
     record.integrity_verified = False
+    record.independent_source_trusted = False
+
+    result = determine_attribution([record], "MODIFIED")
+
+    assert result["attribution_status"] == "UNKNOWN"
+    assert result["actor"] is None
+
+
+def test_linux_audit_evidence_is_not_independently_trusted():
+    record = make_trusted_record()
+    record.source = "LINUX_AUDIT"
+    record.provenance = "Parsed Linux Audit log"
+    record.independent_source_trusted = False
 
     result = determine_attribution([record], "MODIFIED")
 

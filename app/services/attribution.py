@@ -27,7 +27,11 @@ def is_trusted_evidence(record):
 
     return (
         getattr(record, "integrity_verified", False) is True
-        and record.source != "SYNTHETIC_TEST_FIXTURE"
+        and getattr(record, "independent_source_trusted", False) is True
+        and record.source not in {
+            "SYNTHETIC_TEST_FIXTURE",
+            "LINUX_AUDIT",
+        }
         and bool(provenance)
         and bool(provenance.strip())
         and not provenance.strip().lower().startswith("synthetic")

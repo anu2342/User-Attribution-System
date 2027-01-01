@@ -73,6 +73,16 @@ class LinuxAuditAdapter:
                 return None
 
     @staticmethod
+    def _audit_arg_number(value: Optional[str]) -> Optional[int]:
+        """Parse raw Linux audit syscall arguments, which are hexadecimal."""
+        if value is None:
+            return None
+        try:
+            return int(value, 16)
+        except ValueError:
+            return None
+
+    @staticmethod
     def _is_writable_open(syscall: dict) -> bool:
         number = syscall.get("syscall")
 
@@ -87,7 +97,7 @@ class LinuxAuditAdapter:
         if "O_WRONLY" in flags_value or "O_RDWR" in flags_value:
             return True
 
-        flags = LinuxAuditAdapter._number(flags_value)
+        flags = LinuxAuditAdapter._audit_arg_number(flags_value)
         return flags is not None and (flags & 3) in (1, 2)
 
     @staticmethod
@@ -317,6 +327,50 @@ class LinuxAuditAdapter:
             if not pid:
                 continue
 
+            # Process creation: inherit tracked descriptors when the
+            # child receives a separate copy of the parent's FD table.
+            if number in ("56", "57", "58"):
+                child_pid = self._number(syscall.get("exit"))
+                flags = self._audit_arg_number(syscall.get("a0")) if number == "56" else 0
+
+                can_copy_descriptors = (
+                    number in ("57", "58")
+                    or (
+                        flags is not None
+                        and not (flags & 0x400)  # CLONE_FILES
+                    )
+                )
+
+                if child_pid is not None and child_pid > 0 and can_copy_descriptors:
+                    inherited_files = [
+                        (fd, opened_file)
+                        for (owner_pid, fd), opened_file in open_files.items()
+                        if owner_pid == pid
+                    ]
+
+                    for fd, opened_file in inherited_files:
+                        child_file = opened_file.copy()
+                        child_file["raw_lines"] = opened_file["raw_lines"] + raw_lines
+                        open_files[(str(child_pid), fd)] = child_file
+
+            # x86_64 close_range: remove descriptors actually closed.
+            elif number == "436":
+                first_fd = self._audit_arg_number(syscall.get("a0"))
+                last_fd = self._audit_arg_number(syscall.get("a1"))
+                flags = self._audit_arg_number(syscall.get("a2")) or 0
+
+                # CLOSE_RANGE_CLOEXEC (4) marks descriptors; it does not close them yet.
+                if (
+                    first_fd is not None
+                    and last_fd is not None
+                    and last_fd >= first_fd
+                    and not (flags & 4)
+                ):
+                    for key in list(open_files):
+                        owner_pid, fd = key
+                        if owner_pid == pid and first_fd <= fd <= last_fd:
+                            open_files.pop(key, None)
+
             # x86_64 open and openat.
             if number in ("2", "257"):
                 if not path_record or not self._is_writable_open(syscall):
@@ -351,9 +405,53 @@ class LinuxAuditAdapter:
                         )
                     )
 
+            # x86_64 dup2 and dup3: duplicate a tracked file descriptor.
+            elif number in ("33", "292"):
+                source_fd = self._audit_arg_number(syscall.get("a0"))
+                target_fd = self._audit_arg_number(syscall.get("a1"))
+
+                if source_fd is None or target_fd is None:
+                    continue
+
+                if source_fd == target_fd:
+                    continue
+
+                source_file = open_files.get((pid, source_fd))
+                open_files.pop((pid, target_fd), None)
+
+                if source_file:
+                    duplicated_file = source_file.copy()
+                    duplicated_file["raw_lines"] = (
+                        source_file["raw_lines"] + raw_lines
+                    )
+                    open_files[(pid, target_fd)] = duplicated_file
+
+            # x86_64 fcntl: F_DUPFD and F_DUPFD_CLOEXEC.
+            elif number == "72":
+                fd = self._audit_arg_number(syscall.get("a0"))
+                command = self._audit_arg_number(syscall.get("a1"))
+                new_fd = self._number(syscall.get("exit"))
+
+                if (
+                    fd is None
+                    or command not in (0, 1030)
+                    or new_fd is None
+                    or new_fd < 0
+                ):
+                    continue
+
+                source_file = open_files.get((pid, fd))
+
+                if source_file:
+                    duplicated_file = source_file.copy()
+                    duplicated_file["raw_lines"] = (
+                        source_file["raw_lines"] + raw_lines
+                    )
+                    open_files[(pid, new_fd)] = duplicated_file
+
             # x86_64 write, pwrite64, and writev.
-            elif number in ("1", "18", "20"):
-                fd = self._number(syscall.get("a0"))
+            elif number in ("1", "18", "20", "296"):
+                fd = self._audit_arg_number(syscall.get("a0"))
                 bytes_written = self._number(syscall.get("exit"))
 
                 if fd is None or bytes_written is None or bytes_written <= 0:
@@ -383,7 +481,7 @@ class LinuxAuditAdapter:
 
             # x86_64 close: stop tracking this descriptor.
             elif number == "3":
-                fd = self._number(syscall.get("a0"))
+                fd = self._audit_arg_number(syscall.get("a0"))
 
                 if fd is not None:
                     open_files.pop((pid, fd), None)
