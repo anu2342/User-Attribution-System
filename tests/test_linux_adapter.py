@@ -295,6 +295,33 @@ def test_dup2_clears_close_on_exec_flag():
     assert results[0].file_path == "/tmp/dup2-cloexec.txt"
     assert results[0].object_identity.object_id == "403"
 
+def test_dup3_with_cloexec_closes_descriptor_after_execve():
+    lines = [
+        'type=SYSCALL msg=audit(1797422540.100:2041): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6004 comm="python"',
+        'type=PATH msg=audit(1797422540.100:2041): item=0 name="/tmp/dup3-cloexec.txt" inode=404 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422540.101:2042): arch=c000003e syscall=292 success=yes exit=5 a0=0x3 a1=0x5 a2=0x80000 auid=1000 uid=1000 euid=1000 ses=10 pid=6004 comm="python"',
+        'type=SYSCALL msg=audit(1797422540.102:2043): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6004 comm="python"',
+        'type=SYSCALL msg=audit(1797422540.103:2044): arch=c000003e syscall=1 success=yes exit=12 a0=0x5 auid=1000 uid=1000 euid=1000 ses=10 pid=6004 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert results == []
+
+
+def test_dup3_without_cloexec_preserves_descriptor_after_execve():
+    lines = [
+        'type=SYSCALL msg=audit(1797422550.100:2051): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6005 comm="python"',
+        'type=PATH msg=audit(1797422550.100:2051): item=0 name="/tmp/dup3-no-cloexec.txt" inode=405 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422550.101:2052): arch=c000003e syscall=292 success=yes exit=5 a0=0x3 a1=0x5 a2=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=6005 comm="python"',
+        'type=SYSCALL msg=audit(1797422550.102:2053): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6005 comm="python"',
+        'type=SYSCALL msg=audit(1797422550.103:2054): arch=c000003e syscall=1 success=yes exit=12 a0=0x5 auid=1000 uid=1000 euid=1000 ses=10 pid=6005 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/dup3-no-cloexec.txt"
+    assert results[0].object_identity.object_id == "405"
+
+
 def test_fcntl_dupfd_tracks_duplicated_file_descriptor():
     lines = [
         'type=SYSCALL msg=audit(1797422520.100:2021): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=6002 comm="python"',
