@@ -347,6 +347,17 @@ class LinuxAuditAdapter:
                             operation,
                         )
                     )
+                elif number == "76":
+                    # truncate(path, length) modifies the named file.
+                    results.append(
+                        self._make_record(
+                            event_id,
+                            raw_lines,
+                            syscall,
+                            path_record,
+                            "MODIFIED",
+                        )
+                    )
 
             if not pid:
                 continue
@@ -364,7 +375,8 @@ class LinuxAuditAdapter:
                     parent_table = get_fd_table_id(pid)
 
                     if number == "56" and flags is not None and flags & 0x400:
-                        # CLONE_FILES: parent and child share one FD table.
+                        # CLONE_FILES: explicitly register both owners.
+                        fd_tables[pid] = parent_table
                         fd_tables[child_pid] = parent_table
                     else:
                         # fork, vfork, or clone without CLONE_FILES:
@@ -440,9 +452,13 @@ class LinuxAuditAdapter:
                     ):
                         open_files.pop(key, None)
 
-            # x86_64 open and openat.
-            if number in ("2", "257"):
-                if not path_record or not self._is_writable_open(syscall):
+            # x86_64 open, openat, and creat.
+            if number in ("2", "257", "85"):
+                if not path_record:
+                    continue
+
+                # creat() always opens the created file for writing.
+                if number != "85" and not self._is_writable_open(syscall):
                     continue
 
                 fd = self._number(syscall.get("exit"))
@@ -459,11 +475,11 @@ class LinuxAuditAdapter:
                 }
 
                 if (
-                    self._is_truncating_open(syscall)
-                    and (
-                        not path_record
-                        or path_record.get("nametype") != "CREATE"
+                    (
+                        number == "85"
+                        or self._is_truncating_open(syscall)
                     )
+                    and path_record.get("nametype") != "CREATE"
                 ):
                     results.append(
                         self._make_record(
@@ -554,8 +570,33 @@ class LinuxAuditAdapter:
                     duplicated_file["close_on_exec"] = command == 1030
                     open_files[(table_id, new_fd)] = duplicated_file
 
-            # x86_64 write, pwrite64, and writev.
-            elif number in ("1", "18", "20", "296"):
+            # x86_64 ftruncate: modify a file through a tracked descriptor.
+            elif number in ("77", "285"):
+                fd = self._audit_arg_number(syscall.get("a0"))
+
+                if fd is None:
+                    continue
+
+                opened_file = open_files.get((get_fd_table_id(pid), fd))
+
+                if not opened_file or not opened_file["file_path"]:
+                    continue
+
+                results.append(
+                    self._make_record(
+                        event_id,
+                        opened_file["raw_lines"] + raw_lines,
+                        syscall,
+                        None,
+                        "MODIFIED",
+                        file_path=opened_file["file_path"],
+                        device=opened_file["device"],
+                        inode=opened_file["inode"],
+                    )
+                )
+
+            # x86_64 write, pwrite64, writev, pwritev, and pwritev2.
+            elif number in ("1", "18", "20", "296", "328"):
                 fd = self._audit_arg_number(syscall.get("a0"))
                 bytes_written = self._number(syscall.get("exit"))
 
@@ -590,5 +631,22 @@ class LinuxAuditAdapter:
 
                 if fd is not None:
                     open_files.pop((get_fd_table_id(pid), fd), None)
+
+            # exit and exit_group: release the terminating process FD table.
+            elif number in ("60", "231"):
+                table_id = get_fd_table_id(pid)
+
+                # Remove only this process's table association.
+                fd_tables.pop(pid, None)
+
+                # A CLONE_FILES sibling may still own the shared table.
+                table_still_shared = (
+                    table_id in fd_tables.values()
+                )
+
+                if not table_still_shared:
+                    for key in list(open_files):
+                        if key[0] == table_id:
+                            open_files.pop(key, None)
 
         return results

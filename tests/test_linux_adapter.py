@@ -278,7 +278,6 @@ def test_dup3_tracks_duplicated_file_descriptor():
     assert results[0].object_identity.object_id == "401"
 
 
-
 def test_dup2_clears_close_on_exec_flag():
     lines = [
         'type=SYSCALL msg=audit(1797422530.100:2031): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x80001 auid=1000 uid=1000 euid=1000 ses=10 pid=6003 comm="python"',
@@ -294,6 +293,7 @@ def test_dup2_clears_close_on_exec_flag():
     assert results[0].event_type == "MODIFIED"
     assert results[0].file_path == "/tmp/dup2-cloexec.txt"
     assert results[0].object_identity.object_id == "403"
+
 
 def test_dup3_with_cloexec_closes_descriptor_after_execve():
     lines = [
@@ -363,7 +363,6 @@ def test_fcntl_setfd_clears_cloexec_flag():
     assert results[0].object_identity.object_id == "407"
 
 
-
 def test_fcntl_setfd_ignores_unsupported_flag_bits():
     lines = [
         'type=SYSCALL msg=audit(1797422576.100:2077): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6011 comm="python"',
@@ -396,6 +395,7 @@ def test_fcntl_setfd_failure_preserves_cloexec_state():
     assert results[0].event_type == "MODIFIED"
     assert results[0].file_path == "/tmp/fcntl-failed-setfd.txt"
     assert results[0].object_identity.object_id == "411"
+
 
 def test_fcntl_setfd_ignores_untracked_descriptor():
     lines = [
@@ -514,6 +514,7 @@ def test_close_range_unshare_preserves_parent_descriptor_table():
     assert results[0].file_path == "/tmp/unshare.txt"
     assert results[0].object_identity.object_id == "900"
 
+
 def test_raw_linux_audit_hex_open_flags_are_parsed_correctly():
     lines = [
         'type=SYSCALL msg=audit(1798796700.099:992713): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7fe7f9ba8820 a2=80241 a3=1b4 items=2 ppid=3288 pid=3968 auid=1000 uid=1000 euid=1000 ses=2 comm="python3"',
@@ -584,3 +585,169 @@ def test_fcntl_dupfd_clears_close_on_exec_flag():
     assert len(results) == 1
     assert results[0].event_type == "MODIFIED"
     assert results[0].file_path == "/tmp/fcntl-cloexec.txt"
+
+
+def test_creat_tracks_file_descriptor_write():
+    lines = [
+        'type=SYSCALL msg=audit(1797423100.100:8001): arch=c000003e syscall=85 success=yes exit=3 a0=0x1234 a1=0x1b4 auid=1000 uid=1000 euid=1000 ses=10 pid=9300 comm="python3"',
+        'type=PATH msg=audit(1797423100.100:8001): item=0 name="/tmp/creat.txt" inode=1000 dev=08:01 nametype=CREATE',
+        'type=SYSCALL msg=audit(1797423100.101:8002): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9300 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 2
+    assert results[0].event_type == "CREATED"
+    assert results[1].event_type == "MODIFIED"
+    assert results[1].file_path == "/tmp/creat.txt"
+    assert results[1].object_identity.object_id == "1000"
+
+
+def test_exit_group_clears_stale_descriptor_state():
+    lines = [
+        'type=SYSCALL msg=audit(1797423200.100:8101): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9400 comm="python3"',
+        'type=PATH msg=audit(1797423200.100:8101): item=0 name="/tmp/stale-fd.txt" inode=1100 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423200.101:8102): arch=c000003e syscall=231 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9400 comm="python3"',
+        'type=SYSCALL msg=audit(1797423200.102:8103): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9400 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
+def test_child_exit_preserves_parent_descriptor_table():
+    lines = [
+        'type=SYSCALL msg=audit(1797423300.100:8201): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9500 comm="python3"',
+        'type=PATH msg=audit(1797423300.100:8201): item=0 name="/tmp/parent-after-child-exit.txt" inode=1200 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423300.101:8202): arch=c000003e syscall=56 success=yes exit=9501 a0=0x1200011 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9500 comm="python3"',
+        'type=SYSCALL msg=audit(1797423300.102:8203): arch=c000003e syscall=60 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9501 comm="python3"',
+        'type=SYSCALL msg=audit(1797423300.103:8204): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9500 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/parent-after-child-exit.txt"
+    assert results[0].object_identity.object_id == "1200"
+
+
+def test_clone_files_child_exit_preserves_parent_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797423400.100:8301): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9600 comm="python3"',
+        'type=PATH msg=audit(1797423400.100:8301): item=0 name="/tmp/shared-child-exit.txt" inode=1300 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423400.101:8302): arch=c000003e syscall=56 success=yes exit=9601 a0=0x400 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9600 comm="python3"',
+        'type=SYSCALL msg=audit(1797423400.102:8303): arch=c000003e syscall=60 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9601 comm="python3"',
+        'type=SYSCALL msg=audit(1797423400.103:8304): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9600 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/shared-child-exit.txt"
+
+
+def test_truncate_tracks_path_modification():
+    lines = [
+        'type=SYSCALL msg=audit(1797423500.100:8401): arch=c000003e syscall=76 success=yes exit=0 a0=0x1234 a1=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9700 comm="python3"',
+        'type=PATH msg=audit(1797423500.100:8401): item=0 name="/tmp/truncate.txt" inode=1400 dev=08:01 nametype=NORMAL',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/truncate.txt"
+    assert results[0].object_identity.object_id == "1400"
+
+
+def test_ftruncate_tracks_file_descriptor_modification():
+    lines = [
+        'type=SYSCALL msg=audit(1797423600.100:8501): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9800 comm="python3"',
+        'type=PATH msg=audit(1797423600.100:8501): item=0 name="/tmp/ftruncate.txt" inode=1500 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423600.101:8502): arch=c000003e syscall=77 success=yes exit=0 a0=0x3 a1=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9800 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/ftruncate.txt"
+    assert results[0].object_identity.object_id == "1500"
+
+
+def test_pwritev2_tracks_file_descriptor_write():
+    lines = [
+        'type=SYSCALL msg=audit(1797423700.100:8601): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9900 comm="python3"',
+        'type=PATH msg=audit(1797423700.100:8601): item=0 name="/tmp/pwritev2.txt" inode=1600 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423700.101:8602): arch=c000003e syscall=328 success=yes exit=12 a0=0x3 a1=0x1234 a2=0x2 a3=0x0 a4=0x0 a5=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9900 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/pwritev2.txt"
+    assert results[0].object_identity.object_id == "1600"
+
+
+def test_creat_truncating_existing_file_emits_modified():
+    lines = [
+        'type=SYSCALL msg=audit(1797423800.100:8701): arch=c000003e syscall=85 success=yes exit=3 a0=0x1234 a1=0x1b4 auid=1000 uid=1000 euid=1000 ses=10 pid=10000 comm="python3"',
+        'type=PATH msg=audit(1797423800.100:8701): item=0 name="/tmp/creat-existing.txt" inode=1700 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423800.101:8702): arch=c000003e syscall=1 success=yes exit=5 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=10000 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 2
+    assert all(record.event_type == "MODIFIED" for record in results)
+    assert all(record.file_path == "/tmp/creat-existing.txt" for record in results)
+
+
+def test_clone_files_parent_exit_preserves_child_descriptor():
+    lines = [
+        'type=SYSCALL msg=audit(1797423900.100:8801): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=10100 comm="python3"',
+        'type=PATH msg=audit(1797423900.100:8801): item=0 name="/tmp/shared-parent-exit.txt" inode=1800 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423900.101:8802): arch=c000003e syscall=56 success=yes exit=10101 a0=0x400 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10100 comm="python3"',
+        'type=SYSCALL msg=audit(1797423900.102:8803): arch=c000003e syscall=60 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10100 comm="python3"',
+        'type=SYSCALL msg=audit(1797423900.103:8804): arch=c000003e syscall=1 success=yes exit=8 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=10101 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/shared-parent-exit.txt"
+
+
+def test_clone_files_last_process_exit_clears_shared_descriptors():
+    lines = [
+        'type=SYSCALL msg=audit(1797424000.100:8901): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=10200 comm="python3"',
+        'type=PATH msg=audit(1797424000.100:8901): item=0 name="/tmp/shared-last-exit.txt" inode=1900 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797424000.101:8902): arch=c000003e syscall=56 success=yes exit=10201 a0=0x400 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10200 comm="python3"',
+        'type=SYSCALL msg=audit(1797424000.102:8903): arch=c000003e syscall=60 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10200 comm="python3"',
+        'type=SYSCALL msg=audit(1797424000.103:8904): arch=c000003e syscall=60 success=yes exit=0 a0=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10201 comm="python3"',
+        'type=SYSCALL msg=audit(1797424000.104:8905): arch=c000003e syscall=1 success=yes exit=8 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=10201 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert results == []
+
+
+def test_fallocate_tracks_file_descriptor_modification():
+    lines = [
+        'type=SYSCALL msg=audit(1797424100.100:9001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=10300 comm="python3"',
+        'type=PATH msg=audit(1797424100.100:9001): item=0 name="/tmp/fallocate.txt" inode=2000 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797424100.101:9002): arch=c000003e syscall=285 success=yes exit=0 a0=0x3 a1=0x0 a2=0x1000 a3=0x1000 a4=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=10300 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/fallocate.txt"
+    assert results[0].object_identity.object_id == "2000"
