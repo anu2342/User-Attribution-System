@@ -139,3 +139,74 @@ def test_linux_signed_evidence_remains_untrusted_without_collector_registration(
     assert result.signature_verified is False
     assert result.independent_source_trusted is False
     assert result.valid is False
+
+
+def test_linux_evidence_remains_untrusted_even_with_registered_collector(monkeypatch):
+    monkeypatch.delenv(
+        "UAS_APPROVED_COLLECTOR_FINGERPRINTS",
+        raising=False,
+    )
+
+    from app.security.collector_trust import CollectorTrustRegistry
+    from app.services.evidence_validation import EvidenceValidator
+
+    private_key, public_key = EvidenceSigningService.generate_key_pair()
+
+    raw_event = (
+        "type=SYSCALL msg=audit(1798110000.123:102): "
+        "syscall=257 success=yes uid=1000"
+    )
+
+    record = NormalizedEvidenceRecord(
+        evidence_id="LINUX-REGISTERED-001",
+        source="LINUX_AUDIT",
+        native_record_id="102",
+        timestamp=datetime.now(timezone.utc),
+        host_id="TEST-LINUX-HOST",
+        boot_id=None,
+        digest=hashlib.sha256(raw_event.encode("utf-8")).hexdigest(),
+        provenance="Linux security integration test",
+        collector_id=settings.linux_collector_id,
+        collection_key_id=settings.linux_collection_key_id,
+        raw_event_data=raw_event,
+    )
+
+    manifest = EvidenceSigningService.create_manifest(
+        evidence_id=record.evidence_id,
+        source=record.source,
+        native_record_id=record.native_record_id,
+        host_id=record.host_id,
+        timestamp=record.timestamp.isoformat(),
+        digest=record.digest,
+        provenance=record.provenance,
+        collector_id=record.collector_id,
+    )
+
+    signed = EvidenceSigningService.sign_manifest(manifest, private_key)
+
+    registry = CollectorTrustRegistry(
+        approved_fingerprint=EvidenceSigningService.fingerprint(public_key)
+    )
+    registry.register_collector(
+        collector_id=record.collector_id,
+        host_id=record.host_id,
+        public_key_pem=public_key,
+    )
+
+    validator = EvidenceValidator(
+        signed_manifests={record.evidence_id: signed},
+        collector_registry=registry,
+    )
+
+    result = validator.validate(record)
+
+    assert result.digest_verified is True
+    assert result.manifest_verified is True
+    assert result.collector_registered is True
+    assert result.signature_verified is True
+    assert result.independent_source_trusted is False
+    assert result.valid is False
+    assert any(
+        "Original Linux audit event authenticity" in reason
+        for reason in result.reasons
+    )
