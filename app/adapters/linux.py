@@ -235,6 +235,12 @@ class LinuxAuditAdapter:
         results = []
         open_files = {}
 
+        # Maps each process to its file-descriptor table.
+        fd_tables = {}
+
+        def get_fd_table_id(process_id):
+            return fd_tables.get(process_id, process_id)
+
         for event_id, event_data in ordered_events:
             records = event_data["records"]
             raw_lines = event_data["raw_lines"]
@@ -327,49 +333,68 @@ class LinuxAuditAdapter:
             if not pid:
                 continue
 
-            # Process creation: inherit tracked descriptors when the
-            # child receives a separate copy of the parent's FD table.
+            # Process creation: model shared and copied FD tables.
             if number in ("56", "57", "58"):
                 child_pid = self._number(syscall.get("exit"))
-                flags = self._audit_arg_number(syscall.get("a0")) if number == "56" else 0
-
-                can_copy_descriptors = (
-                    number in ("57", "58")
-                    or (
-                        flags is not None
-                        and not (flags & 0x400)  # CLONE_FILES
-                    )
+                child_pid = str(child_pid) if child_pid is not None else None
+                flags = (
+                    self._audit_arg_number(syscall.get("a0"))
+                    if number == "56" else 0
                 )
 
-                if child_pid is not None and child_pid > 0 and can_copy_descriptors:
-                    inherited_files = [
-                        (fd, opened_file)
-                        for (owner_pid, fd), opened_file in open_files.items()
-                        if owner_pid == pid
-                    ]
+                if child_pid and child_pid != "0":
+                    parent_table = get_fd_table_id(pid)
 
-                    for fd, opened_file in inherited_files:
-                        child_file = opened_file.copy()
-                        child_file["raw_lines"] = opened_file["raw_lines"] + raw_lines
-                        open_files[(str(child_pid), fd)] = child_file
+                    if number == "56" and flags is not None and flags & 0x400:
+                        # CLONE_FILES: parent and child share one FD table.
+                        fd_tables[child_pid] = parent_table
+                    else:
+                        # fork, vfork, or clone without CLONE_FILES:
+                        # child receives a separate copy.
+                        child_table = child_pid
+                        inherited_files = [
+                            (fd, opened_file)
+                            for (table_id, fd), opened_file in open_files.items()
+                            if table_id == parent_table
+                        ]
 
-            # x86_64 close_range: remove descriptors actually closed.
+                        for fd, opened_file in inherited_files:
+                            child_file = opened_file.copy()
+                            child_file["raw_lines"] = (
+                                opened_file["raw_lines"] + raw_lines
+                            )
+                            open_files[(child_table, fd)] = child_file
+
+            # x86_64 close_range.
             elif number == "436":
                 first_fd = self._audit_arg_number(syscall.get("a0"))
                 last_fd = self._audit_arg_number(syscall.get("a1"))
                 flags = self._audit_arg_number(syscall.get("a2")) or 0
 
-                # CLOSE_RANGE_CLOEXEC (4) marks descriptors; it does not close them yet.
-                if (
-                    first_fd is not None
-                    and last_fd is not None
-                    and last_fd >= first_fd
-                    and not (flags & 4)
-                ):
-                    for key in list(open_files):
-                        owner_pid, fd = key
-                        if owner_pid == pid and first_fd <= fd <= last_fd:
-                            open_files.pop(key, None)
+                if first_fd is not None and last_fd is not None and last_fd >= first_fd:
+                    table_id = get_fd_table_id(pid)
+
+                    # CLOSE_RANGE_UNSHARE: create a private FD-table copy first.
+                    if flags & 2:
+                        new_table = f"{pid}:{event_id}"
+                        copied_files = [
+                            (fd, opened_file.copy())
+                            for (owner_table, fd), opened_file in open_files.items()
+                            if owner_table == table_id
+                        ]
+
+                        for fd, opened_file in copied_files:
+                            open_files[(new_table, fd)] = opened_file
+
+                        fd_tables[pid] = new_table
+                        table_id = new_table
+
+                    # CLOEXEC marks descriptors; it does not close them yet.
+                    if not (flags & 4):
+                        for key in list(open_files):
+                            owner_table, fd = key
+                            if owner_table == table_id and first_fd <= fd <= last_fd:
+                                open_files.pop(key, None)
 
             # x86_64 open and openat.
             if number in ("2", "257"):
@@ -381,7 +406,7 @@ class LinuxAuditAdapter:
                 if fd is None or fd < 0:
                     continue
 
-                open_files[(pid, fd)] = {
+                open_files[(get_fd_table_id(pid), fd)] = {
                     "file_path": path_record.get("name"),
                     "device": path_record.get("dev"),
                     "inode": path_record.get("inode"),
@@ -416,15 +441,15 @@ class LinuxAuditAdapter:
                 if source_fd == target_fd:
                     continue
 
-                source_file = open_files.get((pid, source_fd))
-                open_files.pop((pid, target_fd), None)
+                source_file = open_files.get((get_fd_table_id(pid), source_fd))
+                open_files.pop((get_fd_table_id(pid), target_fd), None)
 
                 if source_file:
                     duplicated_file = source_file.copy()
                     duplicated_file["raw_lines"] = (
                         source_file["raw_lines"] + raw_lines
                     )
-                    open_files[(pid, target_fd)] = duplicated_file
+                    open_files[(get_fd_table_id(pid), target_fd)] = duplicated_file
 
             # x86_64 fcntl: F_DUPFD and F_DUPFD_CLOEXEC.
             elif number == "72":
@@ -440,14 +465,14 @@ class LinuxAuditAdapter:
                 ):
                     continue
 
-                source_file = open_files.get((pid, fd))
+                source_file = open_files.get((get_fd_table_id(pid), fd))
 
                 if source_file:
                     duplicated_file = source_file.copy()
                     duplicated_file["raw_lines"] = (
                         source_file["raw_lines"] + raw_lines
                     )
-                    open_files[(pid, new_fd)] = duplicated_file
+                    open_files[(get_fd_table_id(pid), new_fd)] = duplicated_file
 
             # x86_64 write, pwrite64, and writev.
             elif number in ("1", "18", "20", "296"):
@@ -457,7 +482,7 @@ class LinuxAuditAdapter:
                 if fd is None or bytes_written is None or bytes_written <= 0:
                     continue
 
-                opened_file = open_files.get((pid, fd))
+                opened_file = open_files.get((get_fd_table_id(pid), fd))
 
                 if not opened_file or not opened_file["file_path"]:
                     continue
@@ -484,6 +509,6 @@ class LinuxAuditAdapter:
                 fd = self._audit_arg_number(syscall.get("a0"))
 
                 if fd is not None:
-                    open_files.pop((pid, fd), None)
+                    open_files.pop((get_fd_table_id(pid), fd), None)
 
         return results

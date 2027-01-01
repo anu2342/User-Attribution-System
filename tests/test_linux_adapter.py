@@ -336,7 +336,7 @@ def test_pwritev_tracks_file_descriptor_write():
     assert results[0].object_identity.object_id == "700"
 
 
-def test_clone_with_clone_files_does_not_copy_descriptor_table():
+def test_clone_with_clone_files_shares_descriptor_table():
     lines = [
         'type=SYSCALL msg=audit(1797422900.100:6001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9100 comm="python3"',
         'type=PATH msg=audit(1797422900.100:6001): item=0 name="/tmp/shared-fd.txt" inode=800 dev=08:01 nametype=NORMAL',
@@ -346,8 +346,28 @@ def test_clone_with_clone_files_does_not_copy_descriptor_table():
 
     results = LinuxAuditAdapter("HOST-001").normalize(lines)
 
-    assert results == []
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/shared-fd.txt"
+    assert results[0].object_identity.object_id == "800"
 
+
+def test_close_range_unshare_preserves_parent_descriptor_table():
+    lines = [
+        'type=SYSCALL msg=audit(1797423000.100:7001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=9200 comm="python3"',
+        'type=PATH msg=audit(1797423000.100:7001): item=0 name="/tmp/unshare.txt" inode=900 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797423000.101:7002): arch=c000003e syscall=56 success=yes exit=9201 a0=0x1200411 a1=0x0 a2=0x0 a3=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=9200 comm="python3"',
+        'type=SYSCALL msg=audit(1797423000.102:7003): arch=c000003e syscall=436 success=yes exit=0 a0=0x3 a1=0x3 a2=0x2 auid=1000 uid=1000 euid=1000 ses=10 pid=9201 comm="python3"',
+        'type=SYSCALL msg=audit(1797423000.103:7004): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9201 comm="python3"',
+        'type=SYSCALL msg=audit(1797423000.104:7005): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=9200 comm="python3"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/unshare.txt"
+    assert results[0].object_identity.object_id == "900"
 
 def test_raw_linux_audit_hex_open_flags_are_parsed_correctly():
     lines = [
