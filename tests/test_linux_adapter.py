@@ -363,6 +363,18 @@ def test_fcntl_setfd_clears_cloexec_flag():
     assert results[0].object_identity.object_id == "407"
 
 
+def test_fcntl_getfd_preserves_cloexec_state():
+    lines = [
+        'type=SYSCALL msg=audit(1797422580.100:2081): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x80001 auid=1000 uid=1000 euid=1000 ses=10 pid=6008 comm="python"',
+        'type=PATH msg=audit(1797422580.100:2081): item=0 name="/tmp/fcntl-getfd.txt" inode=408 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422580.101:2082): arch=c000003e syscall=72 success=yes exit=1 a0=0x3 a1=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6008 comm="python"',
+        'type=SYSCALL msg=audit(1797422580.102:2083): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6008 comm="python"',
+        'type=SYSCALL msg=audit(1797422580.103:2084): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=6008 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert results == []
+
+
 def test_fork_inherits_tracked_file_descriptor():
     lines = [
         'type=SYSCALL msg=audit(1797422600.100:3001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=7000 comm="python3"',

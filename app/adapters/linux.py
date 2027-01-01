@@ -516,6 +516,10 @@ class LinuxAuditAdapter:
 
                 table_id = get_fd_table_id(pid)
 
+                # F_GETFD: read descriptor flags without changing state.
+                if command == 1:
+                    continue
+
                 # F_SETFD: update FD_CLOEXEC on an existing descriptor.
                 if command == 2:
                     descriptor = open_files.get((table_id, fd))
