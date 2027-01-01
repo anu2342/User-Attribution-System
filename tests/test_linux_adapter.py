@@ -278,6 +278,23 @@ def test_dup3_tracks_duplicated_file_descriptor():
     assert results[0].object_identity.object_id == "401"
 
 
+
+def test_dup2_clears_close_on_exec_flag():
+    lines = [
+        'type=SYSCALL msg=audit(1797422530.100:2031): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x80001 auid=1000 uid=1000 euid=1000 ses=10 pid=6003 comm="python"',
+        'type=PATH msg=audit(1797422530.100:2031): item=0 name="/tmp/dup2-cloexec.txt" inode=403 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422530.101:2032): arch=c000003e syscall=33 success=yes exit=5 a0=0x3 a1=0x5 auid=1000 uid=1000 euid=1000 ses=10 pid=6003 comm="python"',
+        'type=SYSCALL msg=audit(1797422530.102:2033): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6003 comm="python"',
+        'type=SYSCALL msg=audit(1797422530.103:2034): arch=c000003e syscall=1 success=yes exit=12 a0=0x5 auid=1000 uid=1000 euid=1000 ses=10 pid=6003 comm="python"',
+    ]
+
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/dup2-cloexec.txt"
+    assert results[0].object_identity.object_id == "403"
+
 def test_fcntl_dupfd_tracks_duplicated_file_descriptor():
     lines = [
         'type=SYSCALL msg=audit(1797422520.100:2021): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=6002 comm="python"',

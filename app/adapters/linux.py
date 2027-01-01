@@ -486,15 +486,25 @@ class LinuxAuditAdapter:
                 if source_fd == target_fd:
                     continue
 
-                source_file = open_files.get((get_fd_table_id(pid), source_fd))
-                open_files.pop((get_fd_table_id(pid), target_fd), None)
+                table_id = get_fd_table_id(pid)
+                source_file = open_files.get((table_id, source_fd))
+                open_files.pop((table_id, target_fd), None)
 
                 if source_file:
                     duplicated_file = source_file.copy()
                     duplicated_file["raw_lines"] = (
                         source_file["raw_lines"] + raw_lines
                     )
-                    open_files[(get_fd_table_id(pid), target_fd)] = duplicated_file
+
+                    if number == "33":
+                        duplicated_file["close_on_exec"] = False
+                    else:
+                        flags = self._audit_arg_number(syscall.get("a2"))
+                        duplicated_file["close_on_exec"] = (
+                            flags is not None and bool(flags & 0x80000)
+                        )
+
+                    open_files[(table_id, target_fd)] = duplicated_file
 
             # x86_64 fcntl: F_DUPFD and F_DUPFD_CLOEXEC.
             elif number == "72":
