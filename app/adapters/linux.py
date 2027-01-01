@@ -506,21 +506,41 @@ class LinuxAuditAdapter:
 
                     open_files[(table_id, target_fd)] = duplicated_file
 
-            # x86_64 fcntl: F_DUPFD and F_DUPFD_CLOEXEC.
+            # x86_64 fcntl: F_DUPFD, F_DUPFD_CLOEXEC, and F_SETFD.
             elif number == "72":
                 fd = self._audit_arg_number(syscall.get("a0"))
                 command = self._audit_arg_number(syscall.get("a1"))
-                new_fd = self._number(syscall.get("exit"))
 
-                if (
-                    fd is None
-                    or command not in (0, 1030)
-                    or new_fd is None
-                    or new_fd < 0
-                ):
+                if fd is None or command is None:
                     continue
 
-                source_file = open_files.get((get_fd_table_id(pid), fd))
+                table_id = get_fd_table_id(pid)
+
+                # F_SETFD: update FD_CLOEXEC on an existing descriptor.
+                if command == 2:
+                    descriptor = open_files.get((table_id, fd))
+                    flags = self._audit_arg_number(syscall.get("a2"))
+
+                    if descriptor is not None and flags is not None:
+                        descriptor = descriptor.copy()
+                        descriptor["raw_lines"] = (
+                            descriptor["raw_lines"] + raw_lines
+                        )
+                        descriptor["close_on_exec"] = bool(flags & 0x1)
+                        open_files[(table_id, fd)] = descriptor
+
+                    continue
+
+                # F_DUPFD and F_DUPFD_CLOEXEC.
+                if command not in (0, 1030):
+                    continue
+
+                new_fd = self._number(syscall.get("exit"))
+
+                if new_fd is None or new_fd < 0:
+                    continue
+
+                source_file = open_files.get((table_id, fd))
 
                 if source_file:
                     duplicated_file = source_file.copy()
@@ -528,7 +548,7 @@ class LinuxAuditAdapter:
                         source_file["raw_lines"] + raw_lines
                     )
                     duplicated_file["close_on_exec"] = command == 1030
-                    open_files[(get_fd_table_id(pid), new_fd)] = duplicated_file
+                    open_files[(table_id, new_fd)] = duplicated_file
 
             # x86_64 write, pwrite64, and writev.
             elif number in ("1", "18", "20", "296"):

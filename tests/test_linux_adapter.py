@@ -336,6 +336,33 @@ def test_fcntl_dupfd_tracks_duplicated_file_descriptor():
     assert results[0].object_identity.object_id == "402"
 
 
+def test_fcntl_setfd_sets_cloexec_flag():
+    lines = [
+        'type=SYSCALL msg=audit(1797422560.100:2061): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6006 comm="python"',
+        'type=PATH msg=audit(1797422560.100:2061): item=0 name="/tmp/fcntl-setfd.txt" inode=406 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422560.101:2062): arch=c000003e syscall=72 success=yes exit=0 a0=0x3 a1=0x2 a2=0x1 auid=1000 uid=1000 euid=1000 ses=10 pid=6006 comm="python"',
+        'type=SYSCALL msg=audit(1797422560.102:2063): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6006 comm="python"',
+        'type=SYSCALL msg=audit(1797422560.103:2064): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=6006 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert results == []
+
+
+def test_fcntl_setfd_clears_cloexec_flag():
+    lines = [
+        'type=SYSCALL msg=audit(1797422570.100:2071): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=0x80001 auid=1000 uid=1000 euid=1000 ses=10 pid=6007 comm="python"',
+        'type=PATH msg=audit(1797422570.100:2071): item=0 name="/tmp/fcntl-clearfd.txt" inode=407 dev=08:01 nametype=NORMAL',
+        'type=SYSCALL msg=audit(1797422570.101:2072): arch=c000003e syscall=72 success=yes exit=0 a0=0x3 a1=0x2 a2=0x0 auid=1000 uid=1000 euid=1000 ses=10 pid=6007 comm="python"',
+        'type=SYSCALL msg=audit(1797422570.102:2073): arch=c000003e syscall=59 success=yes exit=0 a0=0x1234 auid=1000 uid=1000 euid=1000 ses=10 pid=6007 comm="python"',
+        'type=SYSCALL msg=audit(1797422570.103:2074): arch=c000003e syscall=1 success=yes exit=12 a0=0x3 auid=1000 uid=1000 euid=1000 ses=10 pid=6007 comm="python"',
+    ]
+    results = LinuxAuditAdapter("HOST-001").normalize(lines)
+    assert len(results) == 1
+    assert results[0].event_type == "MODIFIED"
+    assert results[0].file_path == "/tmp/fcntl-clearfd.txt"
+    assert results[0].object_identity.object_id == "407"
+
+
 def test_fork_inherits_tracked_file_descriptor():
     lines = [
         'type=SYSCALL msg=audit(1797422600.100:3001): arch=c000003e syscall=257 success=yes exit=3 a0=AT_FDCWD a1=0x1234 a2=O_WRONLY|O_APPEND auid=1000 uid=1000 euid=1000 ses=10 pid=7000 comm="python3"',
