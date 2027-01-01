@@ -81,7 +81,7 @@ with open(path, "rb") as source:
             if timestamp is not None and timestamp > target + WINDOW_SECONDS:
                 break
 
-            if event_id.encode("ascii") in line:
+            if b"msg=audit(" + event_id.encode("ascii") + b")" in line:
                 sys.stdout.buffer.write(line)
 '''
 

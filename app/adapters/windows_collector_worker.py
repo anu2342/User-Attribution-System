@@ -4,9 +4,7 @@ import os
 import sys
 import hashlib
 import getpass
-import socket
 from datetime import datetime, timezone
-from pathlib import Path
 
 from app.config import settings
 from app.security.evidence_signing import (
@@ -41,6 +39,11 @@ def collect_and_sign():
         WindowsSecurityEventCollector,
     )
 
+    host_id = os.getenv("UAS_HOST_ID", "").strip()
+
+    if not host_id:
+        raise RuntimeError("UAS_HOST_ID must be configured")
+
     collector = WindowsSecurityEventCollector()
     events = collector.collect()
 
@@ -62,7 +65,7 @@ def collect_and_sign():
             evidence_id=evidence_id,
             source="WINDOWS_SECURITY",
             native_record_id=str(event["record_id"]),
-            host_id=socket.gethostname(),
+            host_id=host_id,
             timestamp=datetime.fromisoformat(
                 event["timestamp"].replace("Z", "+00:00")
             ).astimezone(timezone.utc).isoformat(),

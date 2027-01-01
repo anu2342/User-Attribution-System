@@ -1,3 +1,4 @@
+import csv
 import json
 from datetime import datetime, timedelta
 from pathlib import Path, PureWindowsPath
@@ -187,7 +188,7 @@ def load_usn_evidence(
             )
             verified_records.append(record)
 
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, csv.Error) as exc:
             limitations.append(
                 f"Invalid USN evidence record: {exc}"
             )
@@ -455,20 +456,39 @@ async def investigate_event(
         set(all_evidence_ids)
     )
 
+    supporting_ids = {
+        evidence_id
+        for record in matching_records
+        if record.integrity_verified
+        and record.independent_source_trusted
+        for evidence_id in record.verified_supporting_evidence_ids
+    }
+
+    result["evidence_ids"] = sorted(
+        set(result["evidence_ids"]) | supporting_ids
+    )
+
+    actor_ids = (result.get("actor") or {}).get("evidence_ids", [])
+
+    result["independent_source_trusted"] = (
+        result.get("attribution_status") == "VERIFIED"
+        and bool(actor_ids)
+        and all(
+            any(
+                record.evidence_id == evidence_id
+                and record.integrity_verified
+                and record.independent_source_trusted
+                for record in matching_records
+            )
+            for evidence_id in actor_ids
+        )
+    )
+
     result["event_id"] = request.event_id
     result["host_id"] = request.host_id
     result["event_type"] = request.event_type.value
 
-    result["evidence_count"] = (
-        len(set(
-            record.evidence_id for record in matching_records
-        ))
-        + len(set(
-            record.evidence_id for record in usn_records
-        ) - set(
-            record.evidence_id for record in matching_records
-        ))
-    )
+    result["evidence_count"] = len(result["evidence_ids"])
 
     result["limitations"] = sorted(
         set(

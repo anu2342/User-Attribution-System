@@ -191,10 +191,13 @@ class WindowsEvidenceProvider:
                 "Unable to read independent Windows collector output"
             ) from exc
 
-        if not isinstance(events, list) or not events:
+        if not isinstance(events, list):
             raise RuntimeError(
-                "Independent collector output must be a non-empty JSON list"
+                "Independent collector output must be a JSON list"
             )
+
+        if not events:
+            return []
 
         if len(events) > self.MAX_OUTPUT_RECORDS:
             raise RuntimeError("Windows collector record limit exceeded")
@@ -256,6 +259,21 @@ class WindowsEvidenceProvider:
                 self._verify_original_event(event, signed_manifests)
 
             records = self.adapter.normalize(events)
+
+            verified_deletions = {
+                f"WIN-{event['record_id']}"
+                for event in events
+                if str(event.get("event_id")) == "4660"
+            }
+
+            for record in records:
+                if (
+                    record.event_type == "DELETED"
+                    and record.correlation_id in verified_deletions
+                ):
+                    record.verified_supporting_evidence_ids = [
+                        record.correlation_id
+                    ]
         except Exception as exc:
             logger.exception(
                 "Failed to normalize independent collector evidence"

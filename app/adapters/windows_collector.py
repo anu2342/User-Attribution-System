@@ -72,12 +72,22 @@ function Convert-SecurityEvent($event) {
 
 try {
     # Query file-access events only once.
-    $fileEvents = @(
-        Get-WinEvent -FilterHashtable @{
-            LogName = 'Security'
-            Id = @(4663, 4660)
-        } -MaxEvents MAX_EVENTS -ErrorAction Stop
-    )
+    try {
+        $fileEvents = @(
+            Get-WinEvent -FilterHashtable @{
+                LogName = 'Security'
+                Id = @(4663, 4660)
+            } -MaxEvents MAX_EVENTS -ErrorAction Stop
+        )
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound,*') {
+            $fileEvents = @()
+        }
+        else {
+            throw
+        }
+    }
 
     if ($fileEvents.Count -eq 0) {
         Write-Output "[]"
