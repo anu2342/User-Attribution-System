@@ -326,7 +326,7 @@ Detailed test results are available in `TEST_RESULTS.txt`.
 - Linux audit event authenticity is not independently established by collector-manifest signing alone.
 - Central audit comparison provides corroboration but does not independently prove central log immutability.
 - A file write-access event does not independently prove that file contents changed.
-- Write attribution uses observed PID and file-descriptor correlation. Descriptor inheritance, duplication, reuse, or missing audit events can limit correlation. Shared descriptor tables created with `CLONE_FILES` and `CLOSE_RANGE_UNSHARE` behavior are not fully modeled, so some affected operations may remain unattributed.
+- Write attribution uses observed PID and file-descriptor correlation, including modeled descriptor inheritance, duplication, `CLONE_FILES` shared tables, and `CLOSE_RANGE_UNSHARE` behavior. Descriptor reuse, unmodeled descriptor operations, or missing audit events can still limit correlation.
 - Attribution may return `PARTIAL` or `UNKNOWN` when evidence is insufficient or untrusted.
 - Production deployment requires additional security hardening, monitoring, and operational testing.
 - Real-world compatibility must be validated on the intended Windows and Linux environments.
