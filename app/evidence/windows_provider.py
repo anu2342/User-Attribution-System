@@ -12,6 +12,9 @@ from app.security.logging_config import logger
 
 
 class WindowsEvidenceProvider:
+    MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+    MAX_OUTPUT_RECORDS = 11000
+
 
     def __init__(
         self,
@@ -174,8 +177,13 @@ class WindowsEvidenceProvider:
             )
 
         try:
-            with self.output_path.open("r", encoding="utf-8") as file:
-                events = json.load(file)
+            with self.output_path.open("rb") as file:
+                payload = file.read(self.MAX_OUTPUT_BYTES + 1)
+
+            if len(payload) > self.MAX_OUTPUT_BYTES:
+                raise RuntimeError("Windows collector output exceeds size limit")
+
+            events = json.loads(payload.decode("utf-8"))
 
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             logger.error("Unable to read collector output: %s", str(exc))
@@ -187,6 +195,9 @@ class WindowsEvidenceProvider:
             raise RuntimeError(
                 "Independent collector output must be a non-empty JSON list"
             )
+
+        if len(events) > self.MAX_OUTPUT_RECORDS:
+            raise RuntimeError("Windows collector record limit exceeded")
 
         signed_manifests = {}
 

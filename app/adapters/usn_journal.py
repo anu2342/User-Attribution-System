@@ -1,5 +1,6 @@
 
 import csv
+import io
 import hashlib
 from datetime import datetime
 from pathlib import Path
@@ -93,7 +94,9 @@ class USNJournalParser:
                 except ValueError:
                     continue
 
-                raw_record = ",".join(row)
+                buffer = io.StringIO(newline="")
+                csv.writer(buffer, lineterminator="").writerow(row)
+                raw_record = buffer.getvalue()
 
                 records.append({
                     "source": "WINDOWS_USN_JOURNAL",
@@ -116,7 +119,13 @@ class USNJournalParser:
 
     @classmethod
     def validate_signed_fields(cls, item):
-        row = item["raw_event_data"].split(",")
+        rows = list(csv.reader(
+            io.StringIO(item["raw_event_data"]),
+            strict=True,
+        ))
+        if len(rows) != 1:
+            raise ValueError("Invalid signed USN record count")
+        row = rows[0]
 
         if len(row) < 6:
             raise ValueError("Invalid signed USN row")

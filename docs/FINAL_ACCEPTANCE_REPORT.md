@@ -74,3 +74,32 @@ temporary SQLite database, not production performance.
   "scope": "In-process HTTP API with synthetic evidence and temporary SQLite database"
 }
 ```
+
+## Additional Evidence Hardening and Worker Isolation
+
+- Full regression: 280 passed, 0 failed.
+- Execution time: 12.56 seconds.
+- Warnings: 1 existing dependency deprecation warning.
+- USN quoted CSV field preservation implemented.
+- Windows invalid login identifier rejection implemented.
+- Cross-computer login correlation protection implemented.
+- Windows and USN evidence input limits implemented.
+- Production investigation process isolation implemented.
+- Blocking worker timeout utility tested.
+- Existing 300-second investigation timeout retained.
+
+### Remaining Validation
+
+- Descendant subprocess termination and large IPC result handling.
+- Live Windows worker execution.
+- Windows deletion actor verification and stable rename identity.
+- USN full-path and stable object identity.
+- Linux independent event authenticity.
+- Central checkpoint automation and application integration.
+- Central audit server storage expansion and retention.
+- PAS integration pending external interface contract.
+- Live network and collector performance testing.
+
+Local regression: PASSED.
+GitHub Actions validation: PENDING.
+Full assignment acceptance: NOT YET ESTABLISHED.

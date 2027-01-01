@@ -1,6 +1,7 @@
 
 import sys
 import asyncio
+from app.workers.process_timeout import execute_with_timeout
 
 JOB_TIMEOUT_SECONDS = 300
 
@@ -80,6 +81,36 @@ def create_evidence_provider(request, security_service=None):
     )
 
 
+async def investigate_in_process(request):
+    if request.os == OperatingSystem.LINUX:
+        security_service = LinuxEvidenceSecurityService()
+    else:
+        security_service = EvidenceSecurityService()
+
+    evidence_provider = create_evidence_provider(
+        request, security_service
+    )
+
+    return await investigate_event(
+        request, evidence_provider, security_service
+    )
+
+
+def isolated_investigation(request_data):
+    request = UserAttributionRequest.model_validate(
+        request_data, strict=False
+    )
+    return asyncio.run(investigate_in_process(request))
+
+
+async def run_investigation(request):
+    return await execute_with_timeout(
+        isolated_investigation,
+        args=(request.model_dump(mode="json"),),
+        timeout=JOB_TIMEOUT_SECONDS,
+    )
+
+
 async def process_attribution_job(attribution_id, request_data):
 
     logger.info(
@@ -95,24 +126,7 @@ async def process_attribution_job(attribution_id, request_data):
             strict=False,
         )
 
-        if request.os == OperatingSystem.LINUX:
-            security_service = LinuxEvidenceSecurityService()
-        else:
-            security_service = EvidenceSecurityService()
-
-        evidence_provider = create_evidence_provider(
-            request,
-            security_service,
-        )
-
-        investigation_result = await asyncio.wait_for(
-            investigate_event(
-                request,
-                evidence_provider,
-                security_service,
-            ),
-            timeout=JOB_TIMEOUT_SECONDS,
-        )
+        investigation_result = await run_investigation(request)
 
         result = map_investigation_result(
             request=request,

@@ -23,6 +23,17 @@ def api(monkeypatch, tmp_path):
     db = tmp_path / "acceptance.db"
     jobs.initialize_database(db)
 
+    async def fixture_investigation(request):
+        import asyncio
+        return await asyncio.wait_for(
+            worker.investigate_in_process(request),
+            timeout=worker.JOB_TIMEOUT_SECONDS,
+        )
+
+    monkeypatch.setattr(
+        worker, "run_investigation", fixture_investigation
+    )
+
     monkeypatch.setattr(auth, "API_KEY", "local-test-key")
     monkeypatch.setattr(auth, "ALLOWED_HOSTS", {"HOST-001"})
 

@@ -52,13 +52,16 @@ def load_usn_evidence(
         return verified_records, limitations
 
     try:
-        with USN_EVIDENCE_PATH.open(
-            "r",
-            encoding="utf-8",
-        ) as file:
-            usn_records = json.load(file)
+        with USN_EVIDENCE_PATH.open("rb") as file:
+            payload = file.read(64 * 1024 * 1024 + 1)
 
-    except (OSError, json.JSONDecodeError) as exc:
+        if len(payload) > 64 * 1024 * 1024:
+            limitations.append("Signed USN evidence exceeds size limit.")
+            return verified_records, limitations
+
+        usn_records = json.loads(payload.decode("utf-8"))
+
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         limitations.append(
             f"Could not load signed USN evidence: {exc}"
         )
@@ -68,6 +71,10 @@ def load_usn_evidence(
         limitations.append(
             "Signed USN evidence file has an invalid format."
         )
+        return verified_records, limitations
+
+    if len(usn_records) > 100000:
+        limitations.append("Signed USN evidence exceeds record limit.")
         return verified_records, limitations
 
     target_filenames = {

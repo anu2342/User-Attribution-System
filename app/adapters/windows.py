@@ -134,7 +134,30 @@ class WindowsSecurityAdapter:
                     == str(logon_id or "").lower()
                 )
 
-                if same_sid and same_logon and login_time <= file_time:
+                file_computer = str(
+                    file_event.get("computer") or ""
+                ).casefold()
+                login_computer = str(
+                    login.get("computer") or ""
+                ).casefold()
+
+                valid_identity = (
+                    bool(subject_sid)
+                    and bool(logon_id)
+                    and str(logon_id).casefold() not in ("0", "0x0")
+                )
+
+                same_computer = (
+                    file_computer == login_computer
+                )
+
+                if (
+                    valid_identity
+                    and same_sid
+                    and same_logon
+                    and same_computer
+                    and login_time <= file_time
+                ):
                     if (
                         matching_login is None
                         or login_time > self._parse_time(

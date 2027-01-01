@@ -12,6 +12,17 @@ async def test_worker_processes_job(monkeypatch, tmp_path):
 
     import app.workers.worker as worker
 
+    async def fixture_investigation(request):
+        import asyncio
+        return await asyncio.wait_for(
+            worker.investigate_in_process(request),
+            timeout=worker.JOB_TIMEOUT_SECONDS,
+        )
+
+    monkeypatch.setattr(
+        worker, "run_investigation", fixture_investigation
+    )
+
     monkeypatch.setattr(
         worker,
         "LinuxEvidenceSecurityService",

@@ -29,6 +29,17 @@ def request_data():
 async def test_worker_timeout(monkeypatch):
     updates = []
 
+    async def fixture_investigation(request):
+        import asyncio
+        return await asyncio.wait_for(
+            worker.investigate_in_process(request),
+            timeout=worker.JOB_TIMEOUT_SECONDS,
+        )
+
+    monkeypatch.setattr(
+        worker, "run_investigation", fixture_investigation
+    )
+
     async def slow_investigation(*args):
         await asyncio.sleep(10)
 
