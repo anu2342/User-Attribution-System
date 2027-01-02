@@ -54,3 +54,23 @@ Generated: 2027-01-01T16:28:16.778806+00:00
 - This benchmark measures local database operations, not HTTP API
   or complete attribution processing throughput.
 - Final GitHub CI verification remains pending.
+
+## Windows Live Production API — 2 January 2027
+
+| Metric | Observed result |
+|---|---|
+| Full regression tests | 306 passed |
+| Failed tests | 0 |
+| Regression duration | 6.14 seconds |
+| Dependency warnings | 1 |
+| Live API cycle | 1073.99 ms |
+| Original signed manifests | 14 |
+| Normalized evidence records | 9 |
+| Attribution status | VERIFIED |
+| Processing status | COMPLETED |
+
+Measurement scope: one actual Windows deletion attribution
+through a loopback Uvicorn server, production isolated worker,
+registered collector evidence and persistent SQLite job storage.
+The API cycle includes polling overhead and is not a throughput
+or concurrent-load benchmark.

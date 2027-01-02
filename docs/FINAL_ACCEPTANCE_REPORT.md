@@ -103,3 +103,62 @@ temporary SQLite database, not production performance.
 Local regression: PASSED.
 GitHub Actions validation: PENDING.
 Full assignment acceptance: NOT YET ESTABLISHED.
+
+## Live Windows Production Acceptance — 2 January 2027
+
+### Source and regression verification
+
+- Implementation commit: 588b492
+- Full regression: 306 passed, 0 failed
+- Regression execution time: 6.14 seconds
+- Existing dependency deprecation warnings: 1
+- GitHub Actions run: 53277007987 — PASSED
+
+### Live collector validation
+
+- Deployment SHA256 verification: PASSED
+- Scheduled collector execution: PASSED
+- Original signed manifests: 14
+- Normalized evidence records: 9
+- Registered collector signature validation: PASSED
+- Signed boot identity validation: PASSED
+- Live deletion correlation: PASSED
+- Primary evidence: WIN-3219510
+- Supporting deletion evidence: WIN-3219511
+- Login evidence: WIN-3217043
+
+### Production HTTP API validation
+
+- Attribution ID: 3da3c7bc-7c1b-4d80-baa7-ea28dd5e7421
+- Event ID: LIVE-SIGNED-DELETE-3219511
+- Host: HOST-WIN-001
+- Processing status: COMPLETED
+- Attribution status: VERIFIED
+- Actor attribution: PASSED
+- Login account correlation: PASSED
+- Session correlation: PASSED
+- Independent collector trust: TRUE
+- Production isolated worker: PASSED
+- HTTP POST: 202 Accepted
+- HTTP GET: 200 OK
+- Result limitations: None reported for this event
+- Account classification: UNKNOWN
+- Total observed API cycle: 1073.99 milliseconds
+- Temporary API server shutdown: PASSED
+
+### Outstanding project-wide limitations
+
+- PAS integration requires the external interface contract.
+- Independent Linux event authenticity remains unverified.
+- Central audit server storage expansion remains blocked.
+- V2 signed checkpoint automation and application integration
+  remain pending.
+- Complete live Windows operation coverage, including stable
+  rename correlation, remains unverified.
+- Current boot identity depends on collector-reported Windows
+  operating system boot time, not hardware-backed attestation.
+- Single-event API latency is not a production load benchmark.
+
+The successful Windows deletion scenario does not establish
+complete acceptance of every supported operating system,
+operation type or external integration.
