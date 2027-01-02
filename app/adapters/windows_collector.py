@@ -23,6 +23,14 @@ class WindowsSecurityEventCollector:
             )
 
         script = r'''
+$ErrorActionPreference = 'Stop'
+
+$bootTime = (
+    Get-CimInstance -ClassName Win32_OperatingSystem
+).LastBootUpTime.ToUniversalTime()
+
+$bootTimestamp = $bootTime.ToString('o')
+
 function Convert-SecurityEvent($event) {
     [xml]$xml = $event.ToXml()
     $data = @{}
@@ -65,6 +73,14 @@ function Convert-SecurityEvent($event) {
         $record.authentication_package = $data.AuthenticationPackageName
         $record.workstation_name = $data.WorkstationName
         $record.ip_address = $data.IpAddress
+    }
+
+    $eventTime = [DateTimeOffset]::Parse(
+        $record.timestamp
+    ).UtcDateTime
+
+    if ($eventTime -ge $bootTime) {
+        $record.boot_started_at = $bootTimestamp
     }
 
     return $record

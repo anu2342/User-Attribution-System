@@ -18,7 +18,16 @@ def build_identity(record, is_login=False):
         "username": username,
         "domain": record.domain,
         "account_type": record.account_type,
-        "evidence_ids": [record.evidence_id],
+        "evidence_ids": sorted({
+            record.evidence_id,
+            *(
+                [record.login_evidence_id]
+                if is_login and record.login_evidence_id
+                else record.verified_supporting_evidence_ids
+                if not is_login
+                else []
+            ),
+        }),
     }
 
 
@@ -330,7 +339,14 @@ def determine_attribution(
         session = {
             "session_id": operation_record.session_id,
             "session_type": operation_record.session_type,
-            "evidence_ids": [operation_record.evidence_id],
+            "evidence_ids": sorted({
+                operation_record.evidence_id,
+                *(
+                    [operation_record.login_evidence_id]
+                    if operation_record.login_evidence_id
+                    else []
+                ),
+            }),
         }
 
     elif len(correlated_auth) == 1:
@@ -370,7 +386,10 @@ def determine_attribution(
         if record.evidence_id
     }
 
+    evidence_ids.update(actor["evidence_ids"])
+
     if login_account is not None:
+        evidence_ids.update(login_account["evidence_ids"])
         evidence_ids.update(
             record.evidence_id
             for record in correlated_auth

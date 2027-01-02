@@ -50,6 +50,9 @@ class WindowsSecurityAdapter:
             if identity(event) != expected:
                 continue
 
+            if event.get("verified_boot_id") != deletion.get("verified_boot_id"):
+                continue
+
             event_time = self._parse_time(event["timestamp"])
             delay = (deletion_time - event_time).total_seconds()
 
@@ -156,6 +159,8 @@ class WindowsSecurityAdapter:
                     and same_sid
                     and same_logon
                     and same_computer
+                    and login.get("verified_boot_id")
+                        == file_event.get("verified_boot_id")
                     and login_time <= file_time
                 ):
                     if (
@@ -187,7 +192,7 @@ class WindowsSecurityAdapter:
                 native_record_id=str(file_event["record_id"]),
                 timestamp=file_time,
                 host_id=self.host_id,
-                boot_id=self.boot_id,
+                boot_id=file_event.get("verified_boot_id"),
                 digest=digest,
                 provenance=(
                     "Windows Security Event Log collected by UASCollector"
@@ -233,6 +238,10 @@ class WindowsSecurityAdapter:
                     if matching_login else None
                 ),
 
+                login_evidence_id=(
+                    f"WIN-{matching_login['record_id']}"
+                    if matching_login else None
+                ),
                 session_id=logon_id,
                 session_type=(
                     "WINDOWS_LOGON" if matching_login else None

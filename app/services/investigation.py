@@ -318,7 +318,9 @@ async def investigate_event(
 
     for record in records:
 
-        if record.timestamp < start_time or record.timestamp > end_time:
+        operation_time = record.operation_timestamp or record.timestamp
+
+        if operation_time < start_time or operation_time > end_time:
             continue
 
         if record.host_id != request.host_id:
@@ -475,7 +477,10 @@ async def investigate_event(
         and bool(actor_ids)
         and all(
             any(
-                record.evidence_id == evidence_id
+                (
+                    record.evidence_id == evidence_id
+                    or evidence_id in record.verified_supporting_evidence_ids
+                )
                 and record.integrity_verified
                 and record.independent_source_trusted
                 for record in matching_records

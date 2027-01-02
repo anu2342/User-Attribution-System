@@ -258,12 +258,39 @@ class WindowsEvidenceProvider:
             for event in events:
                 self._verify_original_event(event, signed_manifests)
 
+            for event in events:
+                signed = signed_manifests[f"WIN-{event['record_id']}"]
+                boot = signed.manifest.get("boot_started_at")
+
+                event["verified_boot_id"] = None
+
+                if boot is not None:
+                    if signed.manifest.get("boot_identity_source") != (
+                        "Win32_OperatingSystem.LastBootUpTime"
+                    ):
+                        raise ValueError("Invalid boot identity source")
+
+                    boot_time = self.adapter._parse_time(boot)
+                    event_time = self.adapter._parse_time(event["timestamp"])
+
+                    if boot_time > event_time:
+                        raise ValueError("Event predates signed boot identity")
+
+                    event["verified_boot_id"] = (
+                        f"{self.host_id}:{boot_time.isoformat()}"
+                    )
+
             records = self.adapter.normalize(events)
 
             verified_deletions = {
                 f"WIN-{event['record_id']}"
                 for event in events
                 if str(event.get("event_id")) == "4660"
+            }
+
+            events_by_id = {
+                f"WIN-{event['record_id']}": event
+                for event in events
             }
 
             for record in records:
@@ -274,6 +301,26 @@ class WindowsEvidenceProvider:
                     record.verified_supporting_evidence_ids = [
                         record.correlation_id
                     ]
+
+                    deletion = events_by_id[record.correlation_id]
+                    record.operation_timestamp = self.adapter._parse_time(
+                        deletion["timestamp"]
+                    )
+
+                    if (
+                        record.boot_id
+                        and record.boot_id == deletion["verified_boot_id"]
+                    ):
+                        record.operation_successful = True
+                        record.coverage_gaps = [
+                            gap for gap in record.coverage_gaps
+                            if not gap.startswith(
+                                "Windows deletion correlation observed;"
+                            )
+                            and gap != (
+                                "No supported write-access right was identified"
+                            )
+                        ]
         except Exception as exc:
             logger.exception(
                 "Failed to normalize independent collector evidence"
@@ -342,7 +389,7 @@ class WindowsEvidenceProvider:
             record
             for record in records
             if (
-                start <= record.timestamp <= end
+                start <= (record.operation_timestamp or record.timestamp) <= end
                 and (
                     path is None
                     or record.file_path == path

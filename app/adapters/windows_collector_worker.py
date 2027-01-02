@@ -74,6 +74,28 @@ def collect_and_sign():
             collector_id=settings.collector_id,
         )
 
+        boot_started_at = event.get("boot_started_at")
+
+        if boot_started_at:
+            boot_time = datetime.fromisoformat(
+                boot_started_at.replace("Z", "+00:00")
+            )
+            event_time = datetime.fromisoformat(
+                manifest["timestamp"]
+            )
+
+            if (
+                boot_time.tzinfo is None
+                or boot_time.utcoffset().total_seconds() != 0
+                or boot_time > event_time
+            ):
+                raise ValueError("Invalid Windows boot timestamp")
+
+            manifest["boot_started_at"] = boot_time.isoformat()
+            manifest["boot_identity_source"] = (
+                "Win32_OperatingSystem.LastBootUpTime"
+            )
+
         signed = EvidenceSigningService.sign_manifest(
             manifest,
             private_key,

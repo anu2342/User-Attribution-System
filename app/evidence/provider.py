@@ -58,6 +58,8 @@ class NormalizedEvidenceRecord:
     session_id: Optional[str] = None
     session_type: Optional[str] = None
 
+    operation_timestamp: Optional[datetime] = None
+    login_evidence_id: Optional[str] = None
     correlation_id: Optional[str] = None
     verified_supporting_evidence_ids: list[str] = field(default_factory=list)
     coverage_gaps: list[str] = field(default_factory=list)
