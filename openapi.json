@@ -50,23 +50,33 @@
               }
             }
           },
+          "401": {
+            "description": "Invalid or missing API key"
+          },
+          "403": {
+            "description": "Host access denied"
+          },
+          "409": {
+            "description": "Conflicting duplicate request"
+          },
+          "503": {
+            "description": "Attribution queue is full",
+            "headers": {
+              "Retry-After": {
+                "description": "Retry delay in seconds",
+                "schema": {
+                  "type": "integer",
+                  "example": 5
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Pending job capacity exceeded",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer",
-                  "example": 5
                 }
               }
             }
@@ -156,11 +166,7 @@
             }
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ]
+        "security": []
       }
     },
     "/health/live": {
@@ -177,11 +183,7 @@
             }
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ]
+        "security": []
       }
     },
     "/health/ready": {
@@ -201,11 +203,7 @@
             "description": "Service or database not ready"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ]
+        "security": []
       }
     }
   },

@@ -42,6 +42,20 @@ initialize_database()
 @router.post(
     "/user-attributions",
     status_code=202,
+    responses={
+        401: {"description": "Invalid or missing API key"},
+        403: {"description": "Host access denied"},
+        409: {"description": "Conflicting duplicate request"},
+        503: {
+            "description": "Attribution queue is full",
+            "headers": {
+                "Retry-After": {
+                    "description": "Retry delay in seconds",
+                    "schema": {"type": "integer", "example": 5},
+                }
+            },
+        },
+    },
 )
 async def create_user_attribution(
     request: UserAttributionRequest,

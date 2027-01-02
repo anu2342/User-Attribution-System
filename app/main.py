@@ -61,12 +61,12 @@ def custom_openapi():
         "name": "X-API-Key",
     }
 
-    for path in schema["paths"].values():
+    for route_path, path in schema["paths"].items():
         for operation in path.values():
             if isinstance(operation, dict) and "responses" in operation:
                 operation["security"] = [
                     {"APIKeyHeader": []}
-                ]
+                ] if route_path.startswith("/v1/") else []
 
     app.openapi_schema = schema
     return app.openapi_schema
@@ -89,7 +89,12 @@ async def health_live():
     return {"status": "alive"}
 
 
-@app.get("/health/ready")
+@app.get(
+    "/health/ready",
+    responses={
+        503: {"description": "Service or database not ready"}
+    },
+)
 async def health_ready():
     recovery_task = getattr(
         app.state, "recovery_task", None
