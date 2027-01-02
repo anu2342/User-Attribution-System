@@ -1,0 +1,12 @@
+{
+  "concurrent_duplicates": 12,
+  "single_execution": "PASSED",
+  "configured_uvicorn_workers": 2,
+  "observed_peak_running_jobs": 2,
+  "actual_api_process_group_crash": "PASSED",
+  "crashed_rest_job_recovery": "PASSED",
+  "recovery_attempt_count": 2,
+  "submitted_jobs_completed": 12,
+  "previous_result_persistence": "PASSED",
+  "scope": "Two-worker Uvicorn REST deployment, isolated SQLite database, actual SIGKILL of the test process group and accelerated lease expiry. Not a power-loss test."
+}

@@ -1,0 +1,9 @@
+{
+  "global_concurrency_limit": "PASSED",
+  "actual_process_crashes": 2,
+  "natural_lease_recovery": "PASSED",
+  "stale_result_rejection": "PASSED",
+  "maximum_retry_enforcement": "PASSED",
+  "terminal_result_persistence": "PASSED",
+  "scope": "Independent OS processes, actual SIGKILL, isolated SQLite database and shortened test leases. Database lease coordination validation only."
+}
