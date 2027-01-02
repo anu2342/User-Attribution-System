@@ -125,3 +125,29 @@ execution and recovery require live validation.
 Capture completeness is not independently established.
 The approved collector fingerprint must be provisioned
 in the protected configuration directory before deployment.
+
+## Live Windows Recovery Validation
+
+Date: 2 January 2027
+Deployment commit: 54123bf
+
+- Protected deployment SHA-256 verification: PASSED.
+- Approved public key fingerprint verification: PASSED.
+- Windows interprocess lock rejection: PASSED.
+- Lock reacquisition: PASSED.
+- Simulated interrupted staging recovery: PASSED.
+- SYSTEM scheduled execution: PASSED.
+- Scheduled task exit code: 0.
+- Verified signed records: 863.
+- Controlled test records: 5.
+- Signature and digest validation: PASSED.
+- Cursor before collection: 20505439360.
+- Cursor after collection: 20505530024.
+- Final scheduled task state: Ready.
+- Full regression suite: 414 passed.
+- GitHub CI run: 53287578491.
+- All three Linux compatibility environments passed.
+
+The interrupted staging scenario was simulated on Windows.
+Forced process termination and power-loss durability have
+not been independently validated.

@@ -1,14 +1,24 @@
 
 import sys
 import asyncio
+import weakref
 from app.workers.process_timeout import execute_with_timeout
 
 JOB_TIMEOUT_SECONDS = 300
 MAX_CONCURRENT_INVESTIGATIONS = 2
 
-_investigation_slots = asyncio.Semaphore(
-    MAX_CONCURRENT_INVESTIGATIONS
-)
+_loop_slots = weakref.WeakKeyDictionary()
+
+
+def investigation_slots():
+    loop = asyncio.get_running_loop()
+
+    if loop not in _loop_slots:
+        _loop_slots[loop] = asyncio.Semaphore(
+            MAX_CONCURRENT_INVESTIGATIONS
+        )
+
+    return _loop_slots[loop]
 
 from app.models.request import (
     UserAttributionRequest,
@@ -16,9 +26,10 @@ from app.models.request import (
 )
 
 from app.database.jobs import (
-    update_job,
+    finish_leased_job,
+    claim_leased_job,
     get_jobs_by_status,
-    recover_interrupted_jobs,
+    recover_expired_leases,
 )
 
 from app.evidence.fixtures import (
@@ -108,24 +119,58 @@ def isolated_investigation(request_data):
     return asyncio.run(investigate_in_process(request))
 
 
+_slot_owners = weakref.WeakSet()
+
+
 async def run_investigation(request):
-    async with _investigation_slots:
-        return await execute_with_timeout(
-            isolated_investigation,
-            args=(request.model_dump(mode="json"),),
-            timeout=JOB_TIMEOUT_SECONDS,
-        )
+    current = asyncio.current_task()
+
+    if current in _slot_owners:
+        return await _execute_investigation(request)
+
+    async with investigation_slots():
+        return await _execute_investigation(request)
+
+
+async def _execute_investigation(request):
+    return await execute_with_timeout(
+        isolated_investigation,
+        args=(request.model_dump(mode="json"),),
+        timeout=JOB_TIMEOUT_SECONDS,
+    )
 
 
 async def process_attribution_job(attribution_id, request_data):
+    async with investigation_slots():
+        current = asyncio.current_task()
+        _slot_owners.add(current)
+
+        try:
+            await process_claimed_job(
+                attribution_id, request_data
+            )
+        finally:
+            _slot_owners.discard(current)
+
+
+async def process_claimed_job(attribution_id, request_data):
 
     logger.info(
         "Attribution job started",
         extra={"attribution_id": attribution_id},
     )
 
+    token = None
+
     try:
-        update_job(attribution_id, "RUNNING")
+        token = claim_leased_job(attribution_id)
+
+        if not token:
+            logger.info(
+                "Job claim skipped",
+                extra={"attribution_id": attribution_id},
+            )
+            return
 
         request = UserAttributionRequest.model_validate(
             request_data,
@@ -142,11 +187,19 @@ async def process_attribution_job(attribution_id, request_data):
 
         result_data = result.model_dump(mode="json")
 
-        update_job(
+        published = finish_leased_job(
             attribution_id,
+            token,
             result.status.value,
             result=result_data,
         )
+
+        if not published:
+            logger.warning(
+                "Stale worker result rejected",
+                extra={"attribution_id": attribution_id},
+            )
+            return
 
         logger.info(
             "Attribution job completed",
@@ -158,22 +211,26 @@ async def process_attribution_job(attribution_id, request_data):
         )
 
     except asyncio.TimeoutError:
-        update_job(
-            attribution_id,
-            "FAILED",
-            error_message="Attribution investigation timed out.",
-        )
+        if token:
+            finish_leased_job(
+                attribution_id,
+                token,
+                "FAILED",
+                error_message="Attribution investigation timed out.",
+            )
         logger.warning(
             "Attribution investigation timed out",
             extra={"attribution_id": attribution_id},
         )
 
     except Exception:
-        update_job(
-            attribution_id,
-            "FAILED",
-            error_message="Background attribution processing failed.",
-        )
+        if token:
+            finish_leased_job(
+                attribution_id,
+                token,
+                "FAILED",
+                error_message="Background attribution processing failed.",
+            )
 
         logger.exception(
             "Attribution job failed",
@@ -187,7 +244,7 @@ async def run_job(attribution_id, request_data):
 
 async def recover_pending_jobs():
 
-    recovered_count = recover_interrupted_jobs()
+    recovered_count = recover_expired_leases()
 
     logger.info(
         "Interrupted jobs recovered",
@@ -196,8 +253,31 @@ async def recover_pending_jobs():
 
     queued_jobs = get_jobs_by_status("QUEUED")
 
-    for job in queued_jobs:
+    async def recover_one(job):
         await run_job(
             job["attribution_id"],
             job["request"],
         )
+
+    for offset in range(
+        0, len(queued_jobs), MAX_CONCURRENT_INVESTIGATIONS
+    ):
+        batch = queued_jobs[
+            offset:offset + MAX_CONCURRENT_INVESTIGATIONS
+        ]
+
+        await asyncio.gather(
+            *(recover_one(job) for job in batch)
+        )
+
+
+
+RECOVERY_INTERVAL_SECONDS = 5
+
+
+async def periodic_job_recovery():
+    """Retry deferred jobs and recover expired worker leases."""
+
+    while True:
+        await recover_pending_jobs()
+        await asyncio.sleep(RECOVERY_INTERVAL_SECONDS)

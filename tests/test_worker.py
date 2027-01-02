@@ -38,12 +38,22 @@ async def test_worker_processes_job(monkeypatch, tmp_path):
     )
 
     monkeypatch.setattr(
-        worker,
-        "update_job",
-        lambda attribution_id, status, result=None,
-        error_message=None: update_with_test_db(
-            attribution_id, status, result, error_message, db_path
+        worker, "finish_leased_job",
+        lambda job, token, status, **kwargs: __import__(
+            "app.database.jobs",
+            fromlist=["finish_leased_job"]
+        ).finish_leased_job(
+            job, token, status,
+            db_path=db_path, **kwargs
         ),
+    )
+
+    monkeypatch.setattr(
+        worker, "claim_leased_job",
+        lambda job: __import__(
+            "app.database.jobs",
+            fromlist=["claim_leased_job"]
+        ).claim_leased_job(job, db_path),
     )
 
     initialize_database(db_path)

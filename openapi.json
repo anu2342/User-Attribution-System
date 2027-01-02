@@ -59,6 +59,17 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Pending job capacity exceeded",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 5
+                }
+              }
+            }
           }
         },
         "security": [
@@ -185,6 +196,9 @@
                 "schema": {}
               }
             }
+          },
+          "503": {
+            "description": "Service or database not ready"
           }
         },
         "security": [
@@ -501,6 +515,36 @@
           "evidence_id": {
             "type": "string",
             "title": "Evidence Id"
+          },
+          "integrity_verified": {
+            "type": "boolean",
+            "title": "Integrity Verified",
+            "default": false
+          },
+          "digest_verified": {
+            "type": "boolean",
+            "title": "Digest Verified",
+            "default": false
+          },
+          "manifest_verified": {
+            "type": "boolean",
+            "title": "Manifest Verified",
+            "default": false
+          },
+          "collector_registered": {
+            "type": "boolean",
+            "title": "Collector Registered",
+            "default": false
+          },
+          "signature_verified": {
+            "type": "boolean",
+            "title": "Signature Verified",
+            "default": false
+          },
+          "independent_source_trusted": {
+            "type": "boolean",
+            "title": "Independent Source Trusted",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -632,6 +676,7 @@
               "$ref": "#/components/schemas/EvidenceReference"
             },
             "type": "array",
+            "maxItems": 100,
             "title": "Evidence Refs"
           },
           "process_attribution_id": {
@@ -755,6 +800,11 @@
             },
             "type": "array",
             "title": "Limitations"
+          },
+          "independent_source_trusted": {
+            "type": "boolean",
+            "title": "Independent Source Trusted",
+            "default": false
           }
         },
         "additionalProperties": false,

@@ -1,21 +1,36 @@
 
+import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.openapi.utils import get_openapi
 
 from app.api.routes import router
-from app.database.jobs import initialize_database
-from app.workers.worker import recover_pending_jobs
+from app.database.jobs import initialize_database, database_ready
+from app.workers.worker import periodic_job_recovery
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
 
-    await recover_pending_jobs()
+    recovery_task = asyncio.create_task(
+        periodic_job_recovery()
+    )
 
-    yield
+    app.state.recovery_task = recovery_task
+
+    try:
+        yield
+
+    finally:
+        if not recovery_task.done():
+            recovery_task.cancel()
+
+        await asyncio.gather(
+            recovery_task,
+            return_exceptions=True,
+        )
 
 app = FastAPI(
     title="User Attribution Service",
@@ -76,4 +91,24 @@ async def health_live():
 
 @app.get("/health/ready")
 async def health_ready():
+    recovery_task = getattr(
+        app.state, "recovery_task", None
+    )
+
+    if recovery_task is not None and recovery_task.done():
+        if (
+            recovery_task.cancelled()
+            or recovery_task.exception() is not None
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail="Job recovery unavailable",
+            )
+
+    if not await asyncio.to_thread(database_ready):
+        raise HTTPException(
+            status_code=503,
+            detail="Job database unavailable",
+        )
+
     return {"status": "ready"}

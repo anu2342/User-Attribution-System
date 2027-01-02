@@ -8,16 +8,16 @@
 - Failed jobs: 0
 - Configured concurrency: 2
 - Observed peak concurrency: 2
-- Total duration: 6.517 seconds
-- Throughput: 4.604 jobs/second
-- Mean latency: 3313.796 ms
-- Median latency: 3374.204 ms
-- P95 latency: 6042.488 ms
-- Maximum latency: 6496.221 ms
-- Parent peak RSS: 42.781 MiB
-- Maximum child RSS: 42.781 MiB
-- Parent CPU time: 0.450 seconds
-- Child CPU time: 8.249 seconds
+- Total duration: 6.185 seconds
+- Throughput: 4.850 jobs/second
+- Mean latency: 3396.423 ms
+- Median latency: 3551.536 ms
+- P95 latency: 6061.190 ms
+- Maximum latency: 6175.756 ms
+- Parent peak RSS: 42.676 MiB
+- Maximum child RSS: 42.703 MiB
+- Parent CPU time: 0.398 seconds
+- Child CPU time: 7.158 seconds
 
 ## Scope
 

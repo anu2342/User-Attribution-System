@@ -28,7 +28,7 @@ async def main():
 
         submitted = time.perf_counter()
 
-        async with worker._investigation_slots:
+        async with worker.investigation_slots():
             active += 1
             peak = max(peak, active)
 

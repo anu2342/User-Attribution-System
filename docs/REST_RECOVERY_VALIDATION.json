@@ -1,0 +1,10 @@
+{
+  "http_queue_overload": "PASSED",
+  "duplicate_at_capacity": "PASSED",
+  "conflicting_duplicate": "PASSED",
+  "expired_lease_recovery": "PASSED",
+  "recovery_attempt_count": "PASSED",
+  "queue_capacity_release": "PASSED",
+  "restart_persistence": "PASSED",
+  "scope": "Actual single-worker Uvicorn HTTP API with isolated database, seeded queue and simulated expired lease. No forced process crash or power loss."
+}

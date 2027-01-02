@@ -221,11 +221,22 @@ def test_signed_deletion_http_api(
     )
 
     monkeypatch.setattr(
-        worker, "update_job",
-        lambda job, status, **kwargs:
-            jobs.update_job(
-                job, status, db_path=db, **kwargs
-            )
+        worker, "finish_leased_job",
+        lambda job, token, status, **kwargs: __import__(
+            "app.database.jobs",
+            fromlist=["finish_leased_job"]
+        ).finish_leased_job(
+            job, token, status,
+            db_path=db, **kwargs
+        ),
+    )
+
+    monkeypatch.setattr(
+        worker, "claim_leased_job",
+        lambda job: __import__(
+            "app.database.jobs",
+            fromlist=["claim_leased_job"]
+        ).claim_leased_job(job, db),
     )
 
     payload = {

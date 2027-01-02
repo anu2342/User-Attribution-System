@@ -1,12 +1,20 @@
 
 import json
+import os
 import sqlite3
+import time
+import uuid
 
 from datetime import datetime, timezone
 from pathlib import Path
 
 
-DATABASE_PATH = Path(__file__).resolve().parents[2] / "uas_jobs.db"
+DATABASE_PATH = Path(
+    os.environ.get(
+        "UAS_JOB_DATABASE_PATH",
+        str(Path(__file__).resolve().parents[2] / "uas_jobs.db"),
+    )
+).expanduser().resolve()
 
 
 def get_connection(db_path=DATABASE_PATH):
@@ -31,6 +39,38 @@ def initialize_database(db_path=DATABASE_PATH):
                 updated_at TEXT NOT NULL
             )
         """)
+
+
+        connection.execute("BEGIN IMMEDIATE")
+
+        columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(attribution_jobs)"
+            )
+        }
+
+        if "lease_token" not in columns:
+            connection.execute(
+                "ALTER TABLE attribution_jobs ADD COLUMN lease_token TEXT"
+            )
+
+        if "lease_expires_at" not in columns:
+            connection.execute(
+                "ALTER TABLE attribution_jobs ADD COLUMN lease_expires_at REAL"
+            )
+
+        if "attempt_count" not in columns:
+            connection.execute(
+                "ALTER TABLE attribution_jobs "
+                "ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0"
+            )
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_uas_job_status
+            ON attribution_jobs(status)
+        """)
+
 
 
 def create_job(attribution_id, request_data, db_path=DATABASE_PATH):
@@ -80,6 +120,7 @@ def update_job(
                 error_message = ?,
                 updated_at = ?
             WHERE attribution_id = ?
+              AND lease_token IS NULL
         """, (
             status,
             result_json,
@@ -145,9 +186,17 @@ def recover_interrupted_jobs(db_path=DATABASE_PATH):
                 error_message = 'Recovered after application restart.',
                 updated_at = ?
             WHERE status = 'RUNNING'
+              AND lease_token IS NULL
         """, (now,))
 
         return cursor.rowcount
+
+
+MAX_PENDING_JOBS = 100
+
+
+class QueueCapacityExceeded(Exception):
+    pass
 
 
 class DuplicateEventConflict(Exception):
@@ -187,6 +236,17 @@ def create_or_get_job(
 
             return row["attribution_id"], row["status"], False
 
+        pending = connection.execute("""
+            SELECT COUNT(*)
+            FROM attribution_jobs
+            WHERE status IN ('QUEUED', 'RUNNING')
+        """).fetchone()[0]
+
+        if pending >= MAX_PENDING_JOBS:
+            raise QueueCapacityExceeded(
+                "Attribution queue capacity reached"
+            )
+
         connection.execute("""
             INSERT INTO attribution_jobs (
                 attribution_id, status, request_json,
@@ -201,3 +261,172 @@ def create_or_get_job(
         ))
 
         return attribution_id, "QUEUED", True
+
+
+def claim_job(attribution_id, db_path=DATABASE_PATH):
+    """Atomically transition one queued job to running."""
+    now = datetime.now(timezone.utc).isoformat()
+
+    with get_connection(db_path) as connection:
+        cursor = connection.execute("""
+            UPDATE attribution_jobs
+            SET status = 'RUNNING',
+                error_message = NULL,
+                updated_at = ?
+            WHERE attribution_id = ?
+              AND status = 'QUEUED'
+        """, (now, attribution_id))
+
+        return cursor.rowcount == 1
+
+
+def database_ready(db_path=DATABASE_PATH):
+    """Check that the job database and required table are readable."""
+    try:
+        with get_connection(db_path) as connection:
+            connection.execute("""
+                SELECT attribution_id
+                FROM attribution_jobs
+                LIMIT 1
+            """).fetchone()
+
+        return True
+
+    except sqlite3.Error:
+        return False
+
+
+MAX_DATABASE_RUNNING_JOBS = 2
+JOB_LEASE_SECONDS = 360
+MAX_JOB_ATTEMPTS = 3
+
+
+def claim_leased_job(attribution_id, db_path=DATABASE_PATH):
+    """Claim a queued job with a unique ownership token."""
+
+    token = uuid.uuid4().hex
+
+    with get_connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = time.time()
+
+        running = connection.execute("""
+            SELECT COUNT(*)
+            FROM attribution_jobs
+            WHERE status = 'RUNNING'
+        """).fetchone()[0]
+
+        if running >= MAX_DATABASE_RUNNING_JOBS:
+            return None
+
+        cursor = connection.execute("""
+            UPDATE attribution_jobs
+            SET status = 'RUNNING',
+                lease_token = ?,
+                lease_expires_at = ?,
+                attempt_count = attempt_count + 1,
+                error_message = NULL,
+                updated_at = ?
+            WHERE attribution_id = ?
+              AND status = 'QUEUED'
+              AND attempt_count < ?
+        """, (
+            token,
+            now + JOB_LEASE_SECONDS,
+            datetime.now(timezone.utc).isoformat(),
+            attribution_id,
+            MAX_JOB_ATTEMPTS,
+        ))
+
+        return token if cursor.rowcount == 1 else None
+
+
+def finish_leased_job(
+    attribution_id,
+    token,
+    status,
+    result=None,
+    error_message=None,
+    db_path=DATABASE_PATH,
+):
+    """Only the current, unexpired lease owner may publish a result."""
+
+    if status not in {"COMPLETED", "PARTIAL", "FAILED"}:
+        raise ValueError("Invalid terminal job status")
+
+    if not isinstance(token, str) or not token:
+        raise ValueError("Invalid lease token")
+
+    with get_connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        cursor = connection.execute("""
+            UPDATE attribution_jobs
+            SET status = ?,
+                result_json = ?,
+                error_message = ?,
+                lease_token = NULL,
+                lease_expires_at = NULL,
+                updated_at = ?
+            WHERE attribution_id = ?
+              AND status = 'RUNNING'
+              AND lease_token = ?
+              AND lease_expires_at > ?
+        """, (
+            status,
+            json.dumps(result) if result is not None else None,
+            error_message,
+            datetime.now(timezone.utc).isoformat(),
+            attribution_id,
+            token,
+            time.time(),
+        ))
+
+        return cursor.rowcount == 1
+
+
+def recover_expired_leases(db_path=DATABASE_PATH):
+    """Recover expired leases with bounded execution attempts."""
+
+    with get_connection(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+
+        now = time.time()
+        updated = datetime.now(timezone.utc).isoformat()
+
+        exhausted = connection.execute("""
+            UPDATE attribution_jobs
+            SET status = 'FAILED',
+                lease_token = NULL,
+                lease_expires_at = NULL,
+                result_json = NULL,
+                error_message = 'Maximum worker attempts exhausted.',
+                updated_at = ?
+            WHERE status = 'RUNNING'
+              AND lease_token IS NOT NULL
+              AND lease_expires_at <= ?
+              AND attempt_count >= ?
+        """, (
+            updated,
+            now,
+            MAX_JOB_ATTEMPTS,
+        )).rowcount
+
+        recovered = connection.execute("""
+            UPDATE attribution_jobs
+            SET status = 'QUEUED',
+                lease_token = NULL,
+                lease_expires_at = NULL,
+                result_json = NULL,
+                error_message = 'Expired worker lease recovered.',
+                updated_at = ?
+            WHERE status = 'RUNNING'
+              AND lease_token IS NOT NULL
+              AND lease_expires_at <= ?
+              AND attempt_count < ?
+        """, (
+            updated,
+            now,
+            MAX_JOB_ATTEMPTS,
+        )).rowcount
+
+        return recovered + exhausted

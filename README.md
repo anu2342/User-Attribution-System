@@ -365,3 +365,14 @@ https://github.com/anu2342/User-Attribution-System
 **Cybersecurity Engineering Project**
 
 User Attribution System (UAS)
+
+
+## Durable Job Recovery and REST Performance
+
+- Maximum pending jobs: 100
+- Concurrent leased jobs: 2
+- Maximum execution attempts: 3
+- Periodic expired lease recovery
+- [Performance and Recovery Report](docs/REST_API_AND_RECOVERY_REPORT.md)
+- [REST Benchmark](docs/REST_API_BENCHMARK.json)
+- [Recovery Validation](docs/REST_RECOVERY_VALIDATION.json)

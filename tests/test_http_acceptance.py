@@ -46,9 +46,22 @@ def api(monkeypatch, tmp_path):
         lambda job: jobs.get_job(job, db)
     )
     monkeypatch.setattr(
-        worker, "update_job",
-        lambda job, status, **kwargs:
-            jobs.update_job(job, status, db_path=db, **kwargs)
+        worker, "finish_leased_job",
+        lambda job, token, status, **kwargs: __import__(
+            "app.database.jobs",
+            fromlist=["finish_leased_job"]
+        ).finish_leased_job(
+            job, token, status,
+            db_path=db, **kwargs
+        ),
+    )
+
+    monkeypatch.setattr(
+        worker, "claim_leased_job",
+        lambda job: __import__(
+            "app.database.jobs",
+            fromlist=["claim_leased_job"]
+        ).claim_leased_job(job, db),
     )
     monkeypatch.setattr(
         worker, "LinuxEvidenceSecurityService", lambda: None
@@ -197,3 +210,53 @@ def test_http_performance(api):
     )
 
     print(json.dumps(report, indent=2))
+
+
+def test_http_queue_overload(api, monkeypatch):
+    monkeypatch.setattr(jobs, "MAX_PENDING_JOBS", 1)
+
+    async def hold_job(*args):
+        return None
+
+    monkeypatch.setattr(routes, "run_job", hold_job)
+
+    original = payload("QUEUE-FIRST")
+
+    first = api.post(
+        URL, json=original, headers=HEADERS
+    )
+
+    assert first.status_code == 202
+
+    duplicate = api.post(
+        URL, json=original, headers=HEADERS
+    )
+
+    assert duplicate.status_code == 202
+
+    assert (
+        duplicate.json()["attribution_id"]
+        == first.json()["attribution_id"]
+    )
+
+    overload = api.post(
+        URL,
+        json=payload("QUEUE-SECOND"),
+        headers=HEADERS,
+    )
+
+    assert overload.status_code == 503
+    assert overload.headers["Retry-After"] == "5"
+
+
+def test_http_database_unavailable(api, monkeypatch):
+    import importlib
+
+    main = importlib.import_module("app.main")
+
+    monkeypatch.setattr(
+        main, "database_ready", lambda: False
+    )
+
+    assert api.get("/health/live").status_code == 200
+    assert api.get("/health/ready").status_code == 503

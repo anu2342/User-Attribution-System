@@ -19,6 +19,7 @@ from app.database.jobs import (
     initialize_database,
     create_or_get_job,
     DuplicateEventConflict,
+    QueueCapacityExceeded,
     get_job,
 )
 from app.workers.worker import run_job
@@ -56,6 +57,13 @@ async def create_user_attribution(
             attribution_id,
             request_data,
         )
+    except QueueCapacityExceeded as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Attribution queue is full.",
+            headers={"Retry-After": "5"},
+        ) from exc
+
     except DuplicateEventConflict as exc:
         raise HTTPException(
             status_code=409,

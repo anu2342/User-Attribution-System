@@ -48,8 +48,17 @@ async def test_worker_timeout(monkeypatch):
     monkeypatch.setattr(worker, "create_evidence_provider", lambda *args: None)
     monkeypatch.setattr(worker, "investigate_event", slow_investigation)
     monkeypatch.setattr(
-        worker, "update_job",
-        lambda job, status, **kwargs: updates.append((status, kwargs))
+        worker, "finish_leased_job",
+        lambda job, token, status, **kwargs:
+            updates.append((status, kwargs)) or True
+    )
+
+    def claim_for_timeout(job):
+        updates.append(("RUNNING", {}))
+        return "timeout-test-lease"
+
+    monkeypatch.setattr(
+        worker, "claim_leased_job", claim_for_timeout
     )
 
     await worker.process_attribution_job("TIMEOUT-JOB", request_data())
