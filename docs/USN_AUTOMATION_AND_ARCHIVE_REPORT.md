@@ -71,3 +71,57 @@ digest and NTFS identity validation.
   incorporated into the repository.
 - SYSTEM privileges are used for the current lab collector.
 - Long-duration unattended scheduling remains untested.
+
+## Live Historical REST API Validation
+
+Date: 2 January 2027
+
+Deployment commit: d78edaf
+
+- Historical CREATED investigation: PASSED.
+- Expected and retrieved signed USN records: 3.
+- Historical MODIFIED investigation: PASSED.
+- Expected and retrieved signed USN records: 4.
+- Both investigations returned PARTIAL / UNKNOWN.
+- Actor identity remained null.
+- Independent actor trust boundary preserved.
+- CREATED investigation latency: 2124.77 ms.
+- MODIFIED investigation latency: 2140.45 ms.
+- Mean sequential investigation latency: 2132.61 ms.
+
+These measurements include polling overhead and do not
+represent a concurrent production load benchmark.
+
+## Scheduled Collector Recovery Improvements
+
+- Scheduled collector implementation incorporated into repository.
+- PowerShell launcher incorporated into repository.
+- Staged capture before evidence publication.
+- Signature and digest verification before publication.
+- Archive publication before cursor advancement.
+- Atomic latest evidence and cursor replacement.
+- Concurrent scheduled collector execution protection.
+- Interrupted staging recovery.
+- Empty capture rejection with cursor preservation.
+- Journal identity and retention validation.
+- Safe retry after simulated cursor publication failure.
+
+## Regression Validation
+
+- Focused recovery and integration tests: 38 passed.
+- Full regression suite: 414 passed.
+- Failed tests: 0.
+- Dependency deprecation warnings: 1.
+- Full suite execution time: 10.29 seconds.
+
+## Remaining Deployment Validation
+
+The repository recovery improvements have passed simulated
+failure tests but have not yet been deployed to Windows.
+
+Windows locking, actual process interruption, scheduled
+execution and recovery require live validation.
+
+Capture completeness is not independently established.
+The approved collector fingerprint must be provisioned
+in the protected configuration directory before deployment.

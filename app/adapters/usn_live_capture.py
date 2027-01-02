@@ -63,7 +63,7 @@ def query_identity():
     }
 
 
-def capture_and_sign(start_usn):
+def capture_and_sign(start_usn, output_path=None):
     if os.name != "nt":
         raise RuntimeError("Live USN capture requires Windows")
 
@@ -139,7 +139,13 @@ def capture_and_sign(start_usn):
         if after["first_usn"] > start_usn:
             raise RuntimeError("Journal retention changed during capture")
 
+        output_options = {}
+
+        if output_path is not None:
+            output_options["output_path"] = str(output_path)
+
         count = collect_signed_usn(
+            **output_options,
             csv_path=str(temporary),
             target_filename=None,
             volume_id=before["volume_id"],
