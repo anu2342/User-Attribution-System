@@ -141,6 +141,7 @@ def determine_attribution(
         if (
             is_trusted_evidence(record)
             and record.operation_successful is True
+            and record.event_type == expected_event_type
         )
     ]
 
@@ -204,6 +205,25 @@ def determine_attribution(
             login_account = None
             session = None
 
+            correlated_sessions = {
+                (
+                    record.host_id,
+                    record.boot_id,
+                    record.login_principal_id,
+                    record.session_id,
+                )
+                for record in candidate_records
+                if record.login_principal_id is not None
+                and record.session_id is not None
+            }
+
+            if len(correlated_sessions) > 1:
+                correlated_record = None
+                candidate_limitations.append(
+                    "Conflicting login/session evidence prevents "
+                    "candidate session correlation."
+                )
+
             if correlated_record is not None:
                 login_account = build_identity(
                     correlated_record,
@@ -214,9 +234,14 @@ def determine_attribution(
                     session = {
                         "session_id": correlated_record.session_id,
                         "session_type": correlated_record.session_type,
-                        "evidence_ids": [
-                            correlated_record.evidence_id
-                        ],
+                        "evidence_ids": sorted({
+                            correlated_record.evidence_id,
+                            *(
+                                [correlated_record.login_evidence_id]
+                                if correlated_record.login_evidence_id
+                                else []
+                            ),
+                        }),
                     }
 
                     candidate_limitations.append(
@@ -249,7 +274,11 @@ def determine_attribution(
                 "process_evidence": process_evidence,
                 "login_account": login_account,
                 "session": session,
-                "evidence_ids": evidence_ids,
+                "evidence_ids": sorted(
+                    set(evidence_ids)
+                    | set((login_account or {}).get("evidence_ids", []))
+                    | set((session or {}).get("evidence_ids", []))
+                ),
                 "limitations": candidate_limitations,
             })
 
@@ -271,6 +300,10 @@ def determine_attribution(
                 record.evidence_id
                 for record in operation_records
                 if record.evidence_id
+            } | {
+                evidence_id
+                for candidate in candidates
+                for evidence_id in candidate["evidence_ids"]
             }),
             "limitations": [
                 "No independently trusted successful file-operation evidence identifying the responsible actor was found.",

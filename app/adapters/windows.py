@@ -66,6 +66,9 @@ class WindowsSecurityAdapter:
             except (KeyError, ValueError, TypeError):
                 continue
 
+            if not 0 <= mask <= 0xFFFFFFFF:
+                continue
+
             if not mask & 0x10000:
                 continue
 
@@ -293,9 +296,9 @@ class WindowsSecurityAdapter:
                 coverage_gaps=[],
             )
 
-            if not has_write_access:
+            if not record.observed_access_types:
                 record.coverage_gaps.append(
-                    "No supported write-access right was identified"
+                    "No supported filesystem access right was identified"
                 )
 
             if matching_login is None:

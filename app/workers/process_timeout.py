@@ -1,16 +1,42 @@
 import asyncio
 import multiprocessing
+import pickle
 import time
+
+MAX_RESULT_BYTES = 8 * 1024 * 1024
 
 
 def _execute(connection, function, args):
     try:
         result = function(*args)
-        connection.send(("SUCCESS", result))
+
+        payload = pickle.dumps(
+            ("SUCCESS", result),
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+
+        if len(payload) > MAX_RESULT_BYTES:
+            raise ValueError("Investigation result exceeds size limit")
+
+        connection.send_bytes(payload)
+
     except BaseException:
-        connection.send(("FAILED", None))
+        try:
+            connection.send_bytes(
+                pickle.dumps(("FAILED", None))
+            )
+        except (OSError, EOFError):
+            pass
+
     finally:
         connection.close()
+
+
+def _receive(connection):
+    payload = connection.recv_bytes(
+        maxlength=MAX_RESULT_BYTES
+    )
+    return pickle.loads(payload)
 
 
 async def execute_with_timeout(function, args=(), timeout=300):
@@ -26,52 +52,67 @@ async def execute_with_timeout(function, args=(), timeout=300):
     )
 
     deadline = time.monotonic() + timeout
+    receive_task = None
 
     try:
         process.start()
         sender.close()
 
-        while True:
-            if time.monotonic() >= deadline:
-                raise asyncio.TimeoutError(
-                    "Isolated investigation timed out"
-                )
+        remaining = deadline - time.monotonic()
 
-            if receiver.poll():
-                try:
-                    status, result = receiver.recv()
-                except EOFError as exc:
-                    raise RuntimeError(
-                        "Investigation process closed unexpectedly"
-                    ) from exc
+        if remaining <= 0:
+            raise asyncio.TimeoutError(
+                "Isolated investigation timed out"
+            )
 
-                if status != "SUCCESS":
-                    raise RuntimeError(
-                        "Isolated investigation failed"
-                    )
+        receive_task = asyncio.create_task(
+            asyncio.to_thread(_receive, receiver)
+        )
 
-                return result
+        try:
+            status, result = await asyncio.wait_for(
+                asyncio.shield(receive_task),
+                timeout=remaining,
+            )
 
-            if not process.is_alive():
-                raise RuntimeError(
-                    "Investigation process exited unexpectedly"
-                )
+        except asyncio.TimeoutError:
+            raise
 
-            await asyncio.sleep(0.01)
+        except (EOFError, OSError) as exc:
+            raise RuntimeError(
+                "Investigation process closed unexpectedly"
+            ) from exc
+
+        if status != "SUCCESS":
+            raise RuntimeError(
+                "Isolated investigation failed"
+            )
+
+        return result
 
     finally:
-        receiver.close()
         sender.close()
 
         if process.pid is not None:
             if process.is_alive():
                 process.terminate()
 
-            process.join(timeout=0.5)
+            await asyncio.to_thread(process.join, 0.5)
 
             if process.is_alive():
                 process.kill()
-                process.join(timeout=0.5)
+                await asyncio.to_thread(process.join, 0.5)
 
             if not process.is_alive():
                 process.close()
+
+        if receive_task is not None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(receive_task),
+                    timeout=1,
+                )
+            except (Exception, asyncio.CancelledError):
+                receive_task.cancel()
+
+        receiver.close()

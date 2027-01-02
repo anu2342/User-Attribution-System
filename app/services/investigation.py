@@ -407,6 +407,8 @@ async def investigate_event(
         is_auth_evidence = (
             getattr(record, "event_type", None) is None
             and getattr(record, "session_id", None) is not None
+            and not record.file_path
+            and not record.observed_access_types
         )
 
         # Windows access evidence is candidate-only.
@@ -495,16 +497,6 @@ async def investigate_event(
                     validation.independent_source_trusted
                 )
 
-                print(
-                    "UAS_VALIDATION_DEBUG:",
-                    record.evidence_id,
-                    validation.digest_verified,
-                    validation.manifest_verified,
-                    validation.collector_registered,
-                    validation.signature_verified,
-                    validation.independent_source_trusted,
-                    validation.reasons,
-                )
 
                 if not validation.valid:
                     limitations.append(

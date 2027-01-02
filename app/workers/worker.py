@@ -4,6 +4,11 @@ import asyncio
 from app.workers.process_timeout import execute_with_timeout
 
 JOB_TIMEOUT_SECONDS = 300
+MAX_CONCURRENT_INVESTIGATIONS = 2
+
+_investigation_slots = asyncio.Semaphore(
+    MAX_CONCURRENT_INVESTIGATIONS
+)
 
 from app.models.request import (
     UserAttributionRequest,
@@ -104,11 +109,12 @@ def isolated_investigation(request_data):
 
 
 async def run_investigation(request):
-    return await execute_with_timeout(
-        isolated_investigation,
-        args=(request.model_dump(mode="json"),),
-        timeout=JOB_TIMEOUT_SECONDS,
-    )
+    async with _investigation_slots:
+        return await execute_with_timeout(
+            isolated_investigation,
+            args=(request.model_dump(mode="json"),),
+            timeout=JOB_TIMEOUT_SECONDS,
+        )
 
 
 async def process_attribution_job(attribution_id, request_data):
