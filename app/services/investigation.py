@@ -10,7 +10,10 @@ from app.evidence.provider import (
     ObjectIdentity,
 )
 from app.services.correlation import correlate_evidence
-from app.services.attribution import determine_attribution
+from app.services.attribution import (
+    determine_attribution,
+    matches_windows_access_candidate,
+)
 from app.services.evidence_validation import EvidenceValidator
 from app.security.evidence_signing import SignedEvidenceManifest
 
@@ -405,6 +408,65 @@ async def investigate_event(
             getattr(record, "event_type", None) is None
             and getattr(record, "session_id", None) is not None
         )
+
+        # Windows access evidence is candidate-only.
+        # It must never establish a successful operation.
+        if matches_windows_access_candidate(
+            record, request.event_type.value
+        ):
+            if request.os.value != "WINDOWS":
+                continue
+
+            if not record.file_path or not record.boot_id:
+                continue
+
+            expected_path = (
+                request.previous_path
+                if request.event_type.value == "RENAMED"
+                else request.file_path
+            )
+
+            if PureWindowsPath(record.file_path) != PureWindowsPath(
+                expected_path
+            ):
+                continue
+
+            if (
+                object_identity is not None
+                and record.object_identity is not None
+                and record.object_identity != object_identity
+            ):
+                continue
+
+            validation = validator.validate(record)
+
+            if not (
+                validation.valid
+                and validation.independent_source_trusted
+            ):
+                continue
+
+            record.integrity_verified = True
+            record.digest_verified = validation.digest_verified
+            record.manifest_verified = validation.manifest_verified
+            record.collector_registered = validation.collector_registered
+            record.signature_verified = validation.signature_verified
+            record.independent_source_trusted = True
+
+            limitations.append(
+                f"Evidence {record.evidence_id} identifies an account "
+                "that exercised a relevant access right, but does not "
+                "prove that the account completed the requested operation."
+            )
+
+            if object_identity is not None and record.object_identity is None:
+                limitations.append(
+                    "Windows access candidate is path-scoped only; "
+                    "its NTFS object identity is independently unverified."
+                )
+
+            matching_records.append(record)
+            continue
 
         if not is_auth_evidence:
 

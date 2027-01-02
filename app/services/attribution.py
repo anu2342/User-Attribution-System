@@ -68,6 +68,37 @@ def get_process_evidence(records):
     ]
 
 
+def matches_windows_access_candidate(record, expected_event_type):
+    if record.source != "WINDOWS_SECURITY":
+        return False
+
+    if record.operation_successful:
+        return False
+
+    if record.event_type == "DELETED":
+        return False
+
+    rights = set(record.observed_access_types or [])
+
+    expected_rights = {
+        "CREATED": {"WRITE_DATA", "APPEND_DATA"},
+        "MODIFIED": {"WRITE_DATA", "APPEND_DATA"},
+        "METADATA_CHANGED": {
+            "WRITE_ATTRIBUTES",
+            "WRITE_EXTENDED_ATTRIBUTES",
+            "WRITE_DAC",
+            "WRITE_OWNER",
+        },
+        "RENAMED": {"DELETE_ACCESS"},
+    }
+
+    return bool(
+        rights.intersection(
+            expected_rights.get(expected_event_type, set())
+        )
+    )
+
+
 def determine_attribution(
     records: list[NormalizedEvidenceRecord],
     expected_event_type: str,
@@ -80,6 +111,9 @@ def determine_attribution(
             or (
                 expected_event_type == "MODIFIED"
                 and record.event_type == "WRITE_ACCESS"
+            )
+            or matches_windows_access_candidate(
+                record, expected_event_type
             )
         )
     ]
@@ -195,7 +229,7 @@ def determine_attribution(
                 )
 
             candidate_limitations.append(
-                "Write-access evidence does not independently establish the cause of the filesystem change."
+                "Access-right evidence does not independently establish the cause of the filesystem change."
             )
 
             process_evidence = get_process_evidence(

@@ -58,6 +58,10 @@ class NormalizedEvidenceRecord:
     session_id: Optional[str] = None
     session_type: Optional[str] = None
 
+    access_mask: Optional[int] = None
+    handle_id: Optional[str] = None
+    observed_access_types: list[str] = field(default_factory=list)
+
     operation_timestamp: Optional[datetime] = None
     login_evidence_id: Optional[str] = None
     correlation_id: Optional[str] = None

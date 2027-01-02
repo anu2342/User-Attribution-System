@@ -90,6 +90,41 @@ class WindowsSecurityAdapter:
             key=lambda event: int(event["record_id"]),
         )
 
+    @staticmethod
+    def classify_access_rights(access_mask):
+        try:
+            value = int(str(access_mask), 0)
+        except (ValueError, TypeError):
+            return []
+
+        if not 0 <= value <= 0xFFFFFFFF:
+            return []
+
+        rights = []
+
+        if value & 0x2:
+            rights.append("WRITE_DATA")
+
+        if value & 0x4:
+            rights.append("APPEND_DATA")
+
+        if value & 0x10:
+            rights.append("WRITE_EXTENDED_ATTRIBUTES")
+
+        if value & 0x100:
+            rights.append("WRITE_ATTRIBUTES")
+
+        if value & 0x10000:
+            rights.append("DELETE_ACCESS")
+
+        if value & 0x40000:
+            rights.append("WRITE_DAC")
+
+        if value & 0x80000:
+            rights.append("WRITE_OWNER")
+
+        return rights
+
     def normalize(self, events: list[dict]):
 
         file_events = []
@@ -180,6 +215,9 @@ class WindowsSecurityAdapter:
             except (ValueError, TypeError):
                 access_value = 0
 
+            if not 0 <= access_value <= 0xFFFFFFFF:
+                access_value = 0
+
             has_write_access = bool(access_value & 0x6)
 
             manifest = file_event.get("collector_manifest")
@@ -223,6 +261,12 @@ class WindowsSecurityAdapter:
                     "WRITE_ACCESS" if has_write_access else None
                 ),
                 operation_successful=False,
+
+                access_mask=access_value,
+                handle_id=file_event.get("handle_id"),
+                observed_access_types=self.classify_access_rights(
+                    access_mask
+                ),
 
                 principal_id=subject_sid,
                 username=file_event.get("subject_username"),
