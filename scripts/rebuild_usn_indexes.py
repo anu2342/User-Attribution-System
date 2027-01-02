@@ -1,43 +1,38 @@
-"""Rebuild indexes from existing content-addressed archives."""
+"""Migrate verified archives to authenticated indexes."""
 
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.evidence.usn_index import write_index, MAX_BATCH_BYTES
+from app.adapters import scheduled_usn as job
 from app.evidence.usn_archive import ARCHIVE_PATTERN
-
-archive = Path(sys.argv[1])
-
-if not archive.is_dir() or archive.is_symlink():
-    raise SystemExit("Invalid archive directory")
 
 created = 0
 skipped = 0
 
-for path in sorted(archive.iterdir()):
-    if not ARCHIVE_PATTERN.fullmatch(path.name):
-        continue
+with job.collection_lock():
+    if job.ARCHIVE.is_symlink() or not job.ARCHIVE.is_dir():
+        raise SystemExit("Invalid archive directory")
 
-    try:
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("Invalid archive file")
+    for path in sorted(job.ARCHIVE.iterdir()):
+        if not ARCHIVE_PATTERN.fullmatch(path.name):
+            continue
 
-        with path.open("rb") as handle:
-            payload = handle.read(MAX_BATCH_BYTES + 1)
+        try:
+            payload, _ = job.verify_batch(path)
 
-        if len(payload) > MAX_BATCH_BYTES:
-            raise ValueError("Batch too large")
+            if job.publish_archive_index(path, payload):
+                created += 1
+            else:
+                skipped += 1
 
-        if write_index(path, payload):
-            created += 1
-        else:
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             skipped += 1
+            print("REJECTED:", path.name, str(exc))
 
-    except (OSError, ValueError, TypeError) as exc:
-        skipped += 1
-        print("REJECTED:", path.name, str(exc))
-
-print("INDEXED:", created)
+print("SIGNED INDEXES:", created)
 print("SKIPPED:", skipped)
+
+if skipped:
+    raise SystemExit(1)

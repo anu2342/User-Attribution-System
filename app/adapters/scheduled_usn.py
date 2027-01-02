@@ -188,6 +188,33 @@ def verify_batch(path):
     return payload, records
 
 
+def publish_archive_index(destination, payload):
+    private_path = PUBLIC_KEY.with_name("usn_v2_private.pem")
+
+    if not private_path.is_file():
+        # No authenticated index: reader must use fallback.
+        return False
+
+    _, records = verify_batch(destination)
+
+    if not records:
+        return False
+
+    private_key = private_path.read_text(encoding="utf-8")
+    public_key = PUBLIC_KEY.read_text(encoding="utf-8")
+
+    if not EvidenceSigningService.keys_match(
+        private_key, public_key
+    ):
+        raise RuntimeError("Index signing key mismatch")
+
+    return write_index(
+        destination, payload,
+        private_key=private_key,
+        host_id="HOST-WIN-001",
+    )
+
+
 def archive_batch(payload):
     digest = hashlib.sha256(payload).hexdigest()
     destination = ARCHIVE / f"usn-{digest}.json"
@@ -198,7 +225,7 @@ def archive_batch(payload):
         if hashlib.sha256(existing).hexdigest() != digest:
             raise RuntimeError("Existing archive digest mismatch")
 
-        write_index(destination, existing)
+        publish_archive_index(destination, existing)
         return destination
 
     archive_size = sum(
@@ -216,7 +243,7 @@ def archive_batch(payload):
     ).hexdigest() != digest:
         raise RuntimeError("Archive verification failed")
 
-    write_index(destination, payload)
+    publish_archive_index(destination, payload)
     return destination
 
 

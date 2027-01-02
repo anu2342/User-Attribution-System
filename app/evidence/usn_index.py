@@ -6,6 +6,12 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
+from app.security.evidence_signing import (
+    EvidenceSigningService,
+    SignedEvidenceManifest,
+)
+
+COLLECTOR_ID = "UAS-USN-COLLECTOR-V2"
 MAX_INDEX_BYTES = 8192
 MAX_BATCH_BYTES = 64 * 1024 * 1024
 
@@ -21,7 +27,7 @@ def index_path(path):
     return path.with_suffix(".idx")
 
 
-def write_index(path, payload):
+def write_index(path, payload, private_key=None, host_id=None):
     digest = hashlib.sha256(payload).hexdigest()
 
     if path.name != f"usn-{digest}.json":
@@ -56,6 +62,27 @@ def write_index(path, payload):
         "end": max(times).isoformat(),
     }
 
+    if private_key is not None:
+        if not host_id:
+            raise ValueError("Index host identity required")
+
+        data.update({
+            "schema_version": 2,
+            "purpose": "UAS_USN_ARCHIVE_INDEX",
+            "collector_id": COLLECTOR_ID,
+            "host_id": host_id,
+        })
+
+        signed = EvidenceSigningService.sign_manifest(
+            data, private_key
+        )
+
+        data = {
+            "manifest": signed.manifest,
+            "signature": signed.signature,
+            "algorithm": signed.algorithm,
+        }
+
     temporary = None
 
     try:
@@ -78,7 +105,10 @@ def write_index(path, payload):
     return True
 
 
-def select_archive(path, start_time, end_time):
+def select_archive(
+    path, start_time, end_time,
+    registry=None, host_id=None,
+):
     if start_time is None or end_time is None:
         return True, None
 
@@ -97,9 +127,30 @@ def select_archive(path, start_time, end_time):
         if len(raw) > MAX_INDEX_BYTES:
             raise ValueError("Index size limit exceeded")
 
-        data = json.loads(raw)
+        envelope = json.loads(raw)
 
-        if data["schema_version"] != 1:
+        if registry is None or not host_id:
+            raise ValueError("Index trust unavailable")
+
+        signed = SignedEvidenceManifest(
+            manifest=envelope["manifest"],
+            signature=envelope["signature"],
+            algorithm=envelope["algorithm"],
+        )
+
+        data = signed.manifest
+
+        if data.get("purpose") != "UAS_USN_ARCHIVE_INDEX":
+            raise ValueError("Invalid index purpose")
+
+        trust = registry.verify_collector(
+            COLLECTOR_ID, host_id, signed
+        )
+
+        if not trust.trusted:
+            raise ValueError("Index signature or trust rejected")
+
+        if data["schema_version"] != 2:
             raise ValueError("Unsupported index version")
 
         if data["archive"] != path.name:
@@ -119,13 +170,9 @@ def select_archive(path, start_time, end_time):
 
         if last < start_time or first > end_time:
             # Indexes are hints, not authenticated evidence.
-            return False, (
-                "USN archive selection used protected "
-                "time-index metadata; excluded batch "
-                "coverage is not independently authenticated."
-            )
+            return False, None
 
         return True, None
 
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return True, "Invalid USN index; bounded fallback used."

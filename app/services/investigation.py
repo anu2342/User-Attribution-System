@@ -53,7 +53,9 @@ def load_usn_evidence(
         return verified_records, limitations
 
     usn_records, archive_limitations = load_usn_batches(
-        USN_EVIDENCE_PATH, start_time, end_time
+        USN_EVIDENCE_PATH, start_time, end_time,
+        registry=security_service.collector_registry,
+        host_id=request.host_id,
     )
     limitations.extend(archive_limitations)
 

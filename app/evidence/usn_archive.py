@@ -14,7 +14,10 @@ MAX_ARCHIVE_FILES = 512
 ARCHIVE_PATTERN = re.compile(r"usn-([0-9a-f]{64})\.json")
 
 
-def load_usn_batches(latest_path, start_time=None, end_time=None):
+def load_usn_batches(
+    latest_path, start_time=None, end_time=None,
+    registry=None, host_id=None,
+):
     latest_path = Path(latest_path)
     archive = latest_path.parent / "archive"
 
@@ -38,7 +41,7 @@ def load_usn_batches(latest_path, start_time=None, end_time=None):
                 continue
 
             selected, warning = select_archive(
-                path, start_time, end_time
+                path, start_time, end_time, registry, host_id
             )
 
             if warning:
