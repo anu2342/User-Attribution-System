@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from app.evidence.usn_index import select_archive
 
 MAX_BATCH_BYTES = 64 * 1024 * 1024
 MAX_QUERY_BYTES = 128 * 1024 * 1024
@@ -13,7 +14,7 @@ MAX_ARCHIVE_FILES = 512
 ARCHIVE_PATTERN = re.compile(r"usn-([0-9a-f]{64})\.json")
 
 
-def load_usn_batches(latest_path):
+def load_usn_batches(latest_path, start_time=None, end_time=None):
     latest_path = Path(latest_path)
     archive = latest_path.parent / "archive"
 
@@ -26,11 +27,24 @@ def load_usn_batches(latest_path):
     if latest_path.is_file():
         paths.append(latest_path)
 
+    if archive.is_symlink():
+        return [], ["USN archive symlink rejected."]
+
     if archive.is_dir():
         historical = []
 
         for path in archive.iterdir():
             if not ARCHIVE_PATTERN.fullmatch(path.name):
+                continue
+
+            selected, warning = select_archive(
+                path, start_time, end_time
+            )
+
+            if warning:
+                limitations.append(warning)
+
+            if not selected:
                 continue
 
             historical.append(path)

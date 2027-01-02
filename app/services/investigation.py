@@ -53,7 +53,7 @@ def load_usn_evidence(
         return verified_records, limitations
 
     usn_records, archive_limitations = load_usn_batches(
-        USN_EVIDENCE_PATH
+        USN_EVIDENCE_PATH, start_time, end_time
     )
     limitations.extend(archive_limitations)
 

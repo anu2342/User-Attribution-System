@@ -1,6 +1,7 @@
 """Protected scheduled USN collection with recoverable publication."""
 
 import hashlib
+from app.evidence.usn_index import write_index
 import json
 import os
 import shutil
@@ -197,6 +198,7 @@ def archive_batch(payload):
         if hashlib.sha256(existing).hexdigest() != digest:
             raise RuntimeError("Existing archive digest mismatch")
 
+        write_index(destination, existing)
         return destination
 
     archive_size = sum(
@@ -214,6 +216,7 @@ def archive_batch(payload):
     ).hexdigest() != digest:
         raise RuntimeError("Archive verification failed")
 
+    write_index(destination, payload)
     return destination
 
 
