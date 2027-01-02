@@ -1,4 +1,5 @@
 import hashlib
+import copy
 import json
 from types import SimpleNamespace
 
@@ -16,6 +17,11 @@ from tests.test_usn_stable_identity import (
 
 @pytest.mark.parametrize("scenario", [
     "valid",
+    "historical_only",
+    "historical_split",
+    "overlapping_capture",
+    "tampered_archive",
+    "conflicting_signed_record",
     "tampered_identity",
     "invalid_signature",
     "cross_volume",
@@ -169,6 +175,57 @@ async def test_signed_usn_investigation(
     path = tmp_path / "signed_usn.json"
     path.write_text(json.dumps(records))
 
+    def write_archive(items):
+        directory = tmp_path / "archive"
+        directory.mkdir(exist_ok=True)
+
+        payload = json.dumps(items).encode("utf-8")
+        digest = hashlib.sha256(payload).hexdigest()
+        destination = directory / f"usn-{digest}.json"
+        destination.write_bytes(payload)
+        return destination
+
+    if scenario == "historical_only":
+        write_archive(records)
+        path.unlink()
+
+    elif scenario == "historical_split":
+        write_archive([old])
+        path.write_text(json.dumps([new]))
+
+    elif scenario == "overlapping_capture":
+        duplicate = copy.deepcopy(old)
+        duplicate["collector_manifest"]["capture_end_usn"] = 2000
+
+        signed = EvidenceSigningService.sign_manifest(
+            duplicate["collector_manifest"], private
+        )
+
+        duplicate["collector_signature"] = signed.signature
+        duplicate["collector_algorithm"] = signed.algorithm
+
+        write_archive([duplicate, new])
+
+    elif scenario == "tampered_archive":
+        archived = write_archive(records)
+        archived.write_text("[]")
+        path.unlink()
+
+    elif scenario == "conflicting_signed_record":
+        conflicting = signed_item(
+            100, "different.txt", "Rename: old name", "0x1000"
+        )
+
+        signed = EvidenceSigningService.sign_manifest(
+            conflicting["collector_manifest"], private
+        )
+
+        conflicting["collector_signature"] = signed.signature
+        conflicting["collector_algorithm"] = signed.algorithm
+
+        write_archive([conflicting])
+
+
     monkeypatch.setattr(
         investigation, "USN_EVIDENCE_PATH", path
     )
@@ -209,7 +266,12 @@ async def test_signed_usn_investigation(
     assert result["actor"] is None
     assert result["independent_source_trusted"] is False
 
-    if scenario == "valid":
+    if scenario in {
+        "valid",
+        "historical_only",
+        "historical_split",
+        "overlapping_capture",
+    }:
         assert set(result["evidence_ids"]) == {
             "USN-100", "USN-101"
         }

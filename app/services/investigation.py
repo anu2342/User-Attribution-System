@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from app.adapters.usn_journal import USNJournalParser
+from app.evidence.usn_archive import load_usn_batches
 
 from app.evidence.provider import (
     EvidenceNotFoundError,
@@ -51,37 +52,15 @@ def load_usn_evidence(
         )
         return verified_records, limitations
 
-    if not USN_EVIDENCE_PATH.is_file():
-        limitations.append(
-            "Signed USN evidence file was not found."
-        )
+    usn_records, archive_limitations = load_usn_batches(
+        USN_EVIDENCE_PATH
+    )
+    limitations.extend(archive_limitations)
+
+    if not usn_records:
         return verified_records, limitations
 
-    try:
-        with USN_EVIDENCE_PATH.open("rb") as file:
-            payload = file.read(64 * 1024 * 1024 + 1)
-
-        if len(payload) > 64 * 1024 * 1024:
-            limitations.append("Signed USN evidence exceeds size limit.")
-            return verified_records, limitations
-
-        usn_records = json.loads(payload.decode("utf-8"))
-
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        limitations.append(
-            f"Could not load signed USN evidence: {exc}"
-        )
-        return verified_records, limitations
-
-    if not isinstance(usn_records, list):
-        limitations.append(
-            "Signed USN evidence file has an invalid format."
-        )
-        return verified_records, limitations
-
-    if len(usn_records) > 100000:
-        limitations.append("Signed USN evidence exceeds record limit.")
-        return verified_records, limitations
+    validated_identities = {}
 
     target_filenames = {
         PureWindowsPath(request.file_path).name.casefold()
@@ -200,6 +179,32 @@ def load_usn_evidence(
                         and requested.object_id != identity["file_reference_id"]
                     ):
                         continue
+
+            # Overlapping captures can sign the same native
+            # record with different capture boundaries.
+            # Deduplicate only after signature and scope validation.
+            fingerprint = (
+                record.host_id,
+                record.native_record_id,
+                record.digest,
+                record.timestamp,
+                record.collector_id,
+                manifest_data.get("volume_id"),
+                manifest_data.get("journal_id"),
+                manifest_data.get("file_reference_id"),
+                manifest_data.get("parent_reference_id"),
+            )
+
+            if record.evidence_id in validated_identities:
+                if validated_identities[record.evidence_id] != fingerprint:
+                    limitations.append(
+                        "Conflicting validated USN evidence identity."
+                    )
+                    return [], limitations
+
+                continue
+
+            validated_identities[record.evidence_id] = fingerprint
 
             record.integrity_verified = True
             record.independent_source_trusted = (
