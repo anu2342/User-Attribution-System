@@ -18,7 +18,7 @@ from app.security.evidence_signing import SignedEvidenceManifest
 DEFAULT_WINDOW_SECONDS = 300
 
 USN_EVIDENCE_PATH = Path(
-    r"C:\UAS_Demo\usn_signed_evidence.json"
+    r"C:\ProgramData\UAS-USN-Collector\evidence\usn_signed_evidence.json"
 )
 
 
@@ -38,6 +38,8 @@ def load_usn_evidence(
 
     limitations = []
     verified_records = []
+    bound_rename_records = []
+    rename_evidence = {}
 
     if security_service is None:
         limitations.append(
@@ -92,19 +94,27 @@ def load_usn_evidence(
         if not isinstance(item, dict):
             continue
 
-        if item.get("filename", "").casefold() not in target_filenames:
+        filename = item.get("filename")
+
+        if not isinstance(filename, str):
+            continue
+
+        is_rename = request.event_type.value == "RENAMED"
+
+        if not is_rename and filename.casefold() not in target_filenames:
             continue
 
         try:
             operations = USNJournalParser.validate_signed_fields(item)
 
-            if request.event_type.value == "RENAMED":
-                limitations.append(
-                    "USN rename pairing requires stable file identity."
-                )
-                continue
+            is_rename = request.event_type.value == "RENAMED"
 
-            if request.event_type.value not in operations:
+            if is_rename:
+                if not set(operations).intersection(
+                    {"RENAME_OLD_NAME", "RENAME_NEW_NAME"}
+                ):
+                    continue
+            elif request.event_type.value not in operations:
                 continue
 
             timestamp = datetime.fromisoformat(
@@ -161,23 +171,32 @@ def load_usn_evidence(
 
             validation = validator.validate(record)
 
-            print(
-                "UAS_USN_VALIDATION:",
-                evidence_id,
-                validation.digest_verified,
-                validation.manifest_verified,
-                validation.collector_registered,
-                validation.signature_verified,
-                validation.independent_source_trusted,
-                validation.reasons,
-            )
-
             if not validation.valid or not validation.independent_source_trusted:
                 limitations.append(
                     f"USN evidence {evidence_id} failed validation: "
                     + "; ".join(validation.reasons)
                 )
                 continue
+
+            identity = None
+
+            if is_rename or collector_id == "UAS-USN-COLLECTOR-V2":
+                identity = USNJournalParser.validate_bound_identity(item)
+
+                if request.file_identity is not None:
+                    requested = request.file_identity
+
+                    if (
+                        requested.volume_id is not None
+                        and requested.volume_id != identity["volume_id"]
+                    ):
+                        continue
+
+                    if (
+                        requested.object_id is not None
+                        and requested.object_id != identity["file_reference_id"]
+                    ):
+                        continue
 
             record.integrity_verified = True
             record.independent_source_trusted = (
@@ -186,11 +205,67 @@ def load_usn_evidence(
             record.coverage_gaps.append(
                 "USN filename match does not establish full path or object identity."
             )
-            verified_records.append(record)
+            if is_rename:
+                if request.file_identity is None:
+                    limitations.append(
+                        "USN rename requires requested volume and object identity."
+                    )
+                    continue
+
+                if (
+                    request.file_identity.volume_id != identity["volume_id"]
+                    or request.file_identity.object_id
+                    != identity["file_reference_id"]
+                ):
+                    continue
+
+                if record.evidence_id in rename_evidence:
+                    limitations.append(
+                        "Duplicate USN rename evidence ID encountered."
+                    )
+                    return [], limitations
+
+                bound_rename_records.append(identity)
+                rename_evidence[record.evidence_id] = record
+            else:
+                verified_records.append(record)
 
         except (KeyError, TypeError, ValueError, csv.Error) as exc:
             limitations.append(
                 f"Invalid USN evidence record: {exc}"
+            )
+
+    if request.event_type.value == "RENAMED":
+        old_name = PureWindowsPath(request.previous_path).name.casefold()
+        new_name = PureWindowsPath(request.file_path).name.casefold()
+
+        pairs = USNJournalParser.pair_rename_records(
+            bound_rename_records
+        )
+
+        matches = [
+            pair for pair in pairs
+            if pair["old"]["filename"].casefold() == old_name
+            and pair["new"]["filename"].casefold() == new_name
+        ]
+
+        if len(matches) == 1 and len(pairs) == 1:
+            verified_records.extend(
+                rename_evidence[evidence_id]
+                for evidence_id in matches[0]["evidence_ids"]
+            )
+            limitations.append(
+                "Signed USN rename pair matches the requested NTFS "
+                "object identity; full directory paths and actor "
+                "identity remain independently unverified."
+            )
+        elif len(matches) > 1 or len(pairs) > 1:
+            limitations.append(
+                "Ambiguous USN rename evidence; no pair selected."
+            )
+        else:
+            limitations.append(
+                "No matching independently validated USN rename pair."
             )
 
     return verified_records, limitations
